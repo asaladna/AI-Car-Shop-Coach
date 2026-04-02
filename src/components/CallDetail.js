@@ -1,8 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { locationLabel } from '../locations';
+
+function humanizeTag(tag) {
+  const t = String(tag || '').replace(/_/g, ' ').trim();
+  if (!t) return '';
+  return t.replace(/\b\w/g, (m) => m.toUpperCase());
+}
 
 export default function CallDetail({ call, onDeleteCall }) {
   const excluded = call.should_score === false || call.review_priority === 'exclude';
+  const [showTranscript, setShowTranscript] = useState(false);
   const audioSrc = call.audioKey
     ? `/api/audio/${encodeURIComponent(call.audioKey)}`
     : null;
@@ -87,7 +94,9 @@ export default function CallDetail({ call, onDeleteCall }) {
               {call.script_fixes?.map((fix, i) => (
                 <div key={i} className="script-fix-card">
                   <div className="script-fix-tag">
-                    <code>{fix.friction_tag}</code>
+                    <span className="tag-chip tag-chip-friction">
+                      {humanizeTag(fix.friction_tag)}
+                    </span>
                   </div>
                   {fix.what_went_wrong ? (
                     <p className="script-fix-why">
@@ -143,11 +152,11 @@ export default function CallDetail({ call, onDeleteCall }) {
           </div>
           {call.friction_tags?.length > 0 && (
             <div className="coaching friction-tags">
-              <strong>Friction tags:</strong>
-              <ul>
+              <strong>Friction Tags</strong>
+              <ul className="tag-cloud">
                 {call.friction_tags.map((tag, i) => (
-                  <li key={i}>
-                    <code>{tag}</code>
+                  <li key={i} className="tag-cloud-item">
+                    <span className="tag-chip tag-chip-friction">{humanizeTag(tag)}</span>
                   </li>
                 ))}
               </ul>
@@ -155,11 +164,11 @@ export default function CallDetail({ call, onDeleteCall }) {
           )}
           {call.trust_signals?.length > 0 && (
             <div className="coaching trust-signals">
-              <strong>Trust signals:</strong>
-              <ul>
+              <strong>Trust Signals</strong>
+              <ul className="tag-cloud">
                 {call.trust_signals.map((sig, i) => (
-                  <li key={i}>
-                    <code>{sig}</code>
+                  <li key={i} className="tag-cloud-item">
+                    <span className="tag-chip tag-chip-trust">{humanizeTag(sig)}</span>
                   </li>
                 ))}
               </ul>
@@ -168,8 +177,21 @@ export default function CallDetail({ call, onDeleteCall }) {
         </>
       )}
 
-      <p className="transcript-label">Transcript:</p>
-      <p className="transcript">{call.transcript}</p>
+      <div className="transcript-header">
+        <p className="transcript-label">Transcript</p>
+        <button
+          type="button"
+          className="transcript-toggle-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowTranscript((v) => !v);
+          }}
+          aria-expanded={showTranscript}
+        >
+          {showTranscript ? 'Hide' : 'Expand'}
+        </button>
+      </div>
+      {showTranscript ? <p className="transcript">{call.transcript}</p> : null}
 
       {typeof onDeleteCall === 'function' && (
         <button
