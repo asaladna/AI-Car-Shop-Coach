@@ -384,6 +384,128 @@ body {
   border-radius: 3px;
 }
 
+.call-audio-block {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  background: #f0f7ff;
+  border-radius: 8px;
+  border: 1px solid #bbdefb;
+}
+
+.call-audio-label {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1565c0;
+}
+
+.call-audio-player {
+  width: 100%;
+  max-width: 420px;
+  height: 40px;
+}
+
+.script-prescription {
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  background: linear-gradient(165deg, #e8f5e9 0%, #e3f2fd 100%);
+  border: 1px solid #81c784;
+  border-radius: 10px;
+}
+
+.script-prescription-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  color: #1b5e20;
+}
+
+.script-prescription-intro {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: #33691e;
+  line-height: 1.45;
+}
+
+.next-play-line {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 8px;
+  border-left: 4px solid #2e7d32;
+}
+
+.next-play-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #2e7d32;
+  margin-bottom: 8px;
+}
+
+.next-play-line blockquote {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #1a1a1a;
+  border: none;
+  padding: 0;
+}
+
+.script-fix-card {
+  margin-bottom: 14px;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 8px;
+  border: 1px solid #c8e6c9;
+}
+
+.script-fix-card:last-child {
+  margin-bottom: 0;
+}
+
+.script-fix-tag {
+  margin-bottom: 8px;
+}
+
+.script-fix-tag code {
+  font-size: 11px;
+  background: #eceff1;
+  color: #37474f;
+}
+
+.script-fix-why {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #455a64;
+}
+
+.script-fix-label {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1565c0;
+}
+
+.script-fix-quote {
+  margin: 0;
+  padding: 12px 14px;
+  background: #fff;
+  border-left: 4px solid #1976d2;
+  border-radius: 0 6px 6px 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #0d47a1;
+  font-style: normal;
+}
+
 .btn-remove-call {
   margin-top: 16px;
   padding: 8px 14px;

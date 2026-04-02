@@ -2,12 +2,29 @@ import React from 'react';
 
 export default function CallDetail({ call, onDeleteCall }) {
   const excluded = call.should_score === false || call.review_priority === 'exclude';
+  const audioSrc = call.audioKey
+    ? `/api/audio/${encodeURIComponent(call.audioKey)}`
+    : null;
 
   return (
     <div className="call-detail">
       <p>
         <strong>Call type:</strong> {call.call_type}
       </p>
+
+      {audioSrc && (
+        <div className="call-audio-block">
+          <p className="call-audio-label">Recording</p>
+          <audio
+            className="call-audio-player"
+            controls
+            preload="metadata"
+            src={audioSrc}
+          >
+            Your browser does not support audio playback.
+          </audio>
+        </div>
+      )}
 
       {excluded ? (
         <p>
@@ -16,6 +33,38 @@ export default function CallDetail({ call, onDeleteCall }) {
         </p>
       ) : (
         <>
+          {(call.script_fixes?.length > 0 || call.next_play_line) && (
+            <div className="script-prescription">
+              <h3 className="script-prescription-title">Next play — exact scripts</h3>
+              <p className="script-prescription-intro">
+                Memorize these lines for the next similar call. This is the
+                prescription, not just the diagnosis.
+              </p>
+              {call.next_play_line ? (
+                <div className="next-play-line">
+                  <span className="next-play-label">Your next-call line</span>
+                  <blockquote>{call.next_play_line}</blockquote>
+                </div>
+              ) : null}
+              {call.script_fixes?.map((fix, i) => (
+                <div key={i} className="script-fix-card">
+                  <div className="script-fix-tag">
+                    <code>{fix.friction_tag}</code>
+                  </div>
+                  {fix.what_went_wrong ? (
+                    <p className="script-fix-why">
+                      <strong>What went wrong:</strong> {fix.what_went_wrong}
+                    </p>
+                  ) : null}
+                  <p className="script-fix-label">You should have said:</p>
+                  <blockquote className="script-fix-quote">
+                    {fix.say_instead}
+                  </blockquote>
+                </div>
+              ))}
+            </div>
+          )}
+
           {call.scoring_notes && (
             <p>
               <strong>Scoring notes:</strong> {call.scoring_notes}

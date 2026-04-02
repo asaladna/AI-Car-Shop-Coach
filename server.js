@@ -9,8 +9,12 @@ require('dotenv').config();
 const callsStore = require('./storage/callsStore');
 
 const uploadDir = path.join(__dirname, 'uploads');
+const audioArchiveDir = path.join(__dirname, 'data', 'audio');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
+}
+if (!fs.existsSync(audioArchiveDir)) {
+  fs.mkdirSync(audioArchiveDir, { recursive: true });
 }
 
 const app = express();
@@ -69,6 +73,30 @@ async function claudeComplete(prompt, maxTokens) {
 
 function unlinkSafe(filePath) {
   if (filePath) fs.unlink(filePath, () => {});
+}
+
+function isSafeAudioKey(key) {
+  return (
+    typeof key === 'string' &&
+    key.length > 0 &&
+    key.length < 200 &&
+    /^[a-zA-Z0-9._-]+$/.test(key) &&
+    key === path.basename(key)
+  );
+}
+
+function resolvedAudioPath(audioKey) {
+  if (!isSafeAudioKey(audioKey)) return null;
+  const full = path.join(audioArchiveDir, audioKey);
+  const resolved = path.resolve(full);
+  const root = path.resolve(audioArchiveDir);
+  if (!resolved.startsWith(root + path.sep)) return null;
+  return resolved;
+}
+
+function unlinkArchivedAudio(audioKey) {
+  const p = resolvedAudioPath(audioKey);
+  if (p && fs.existsSync(p)) fs.unlink(p, () => {});
 }
 
 function stripJsonMarkdown(s) {
@@ -213,11 +241,30 @@ List any trust-building behaviors the advisor used. Use these labels where appli
 
 ---
 
+STEP 7 — SCRIPT FIXES (PRESCRIBE THE WIN — NOT JUST DIAGNOSIS)
+
+You are a head coach training a service advisor to WIN the next call. Do NOT stop at labels like "no_clear_next_step" — that is film study without a playbook.
+
+REQUIRED for customer_opportunity calls:
+1. For EVERY friction_tag you listed, you MUST output one matching object in script_fixes with the SAME friction_tag string and a verbatim script.
+2. If friction_tags is empty BUT performance_score is below 90 OR visit_conversion is below 30 OR lead_capture is below 25, you MUST still output at least 1–3 script_fixes targeting the biggest missed opportunity (use friction_tag "missed_opportunity" for those).
+3. Each script_fix MUST include:
+   - friction_tag: string (from the friction list, or "missed_opportunity")
+   - what_went_wrong: one sharp sentence — what happened on THIS call (quote or paraphrase the moment)
+   - say_instead: EXACT words the advisor should say on the NEXT similar call — 1–3 sentences, natural spoken English, ready to memorize. Use assume-the-appointment language, binary choices ("morning or afternoon"), reassurance, or clear next step as appropriate. NO vague advice like "be more confident" — only DIALOGUE they can repeat.
+
+BAD example (too vague): "Work on closing."
+GOOD example for no_clear_next_step: "Let's go ahead and get you in today—what works better, morning or afternoon?"
+
+4. Optional one-liner: next_play_line — the single highest-leverage sentence for the advisor's very next call (string, or empty if not needed).
+
+---
+
 OUTPUT FORMAT
 
 Return ONLY valid JSON. No commentary, no markdown, no explanation outside the JSON.
 
-For customer_opportunity calls, use exactly this structure (single values for enums, arrays for friction_tags and trust_signals):
+For customer_opportunity calls, use exactly this structure (single values for enums, arrays for friction_tags, trust_signals, and script_fixes):
 
 {
   "call_type": "customer_opportunity",
@@ -236,6 +283,14 @@ For customer_opportunity calls, use exactly this structure (single values for en
   "callback_path_exists": true,
   "friction_tags": [],
   "trust_signals": [],
+  "script_fixes": [
+    {
+      "friction_tag": "no_clear_next_step",
+      "what_went_wrong": "You wrapped without offering concrete times.",
+      "say_instead": "Let's get you on the schedule—are you free this morning or this afternoon?"
+    }
+  ],
+  "next_play_line": "One memorizable line for the advisor's next call, or empty string",
   "lost_revenue_risk": "high",
   "scoring_notes": "2–3 sentence plain-English summary of why this call scored the way it did. Be specific. Name the exact moment(s) that helped or hurt."
 }
@@ -258,7 +313,16 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
       file: fs.createReadStream(req.file.path),
       model: 'whisper-1',
     });
-    res.json({ transcript: transcript.text, file: req.file.filename });
+    const audioKey = req.file.filename;
+    if (isSafeAudioKey(audioKey)) {
+      const dest = path.join(audioArchiveDir, audioKey);
+      fs.copyFileSync(req.file.path, dest);
+    }
+    res.json({
+      transcript: transcript.text,
+      file: req.file.filename,
+      audioKey: isSafeAudioKey(audioKey) ? audioKey : null,
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   } finally {
@@ -269,6 +333,24 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
 function ensureArray(v) {
   if (Array.isArray(v)) return v;
   return [];
+}
+
+function normalizeScriptFixes(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => ({
+      friction_tag: String(
+        x.friction_tag || x.tag || x.issue_code || 'coaching'
+      ),
+      what_went_wrong: String(
+        x.what_went_wrong || x.what_happened || x.diagnosis || ''
+      ),
+      say_instead: String(
+        x.say_instead || x.say_this_instead || x.script || ''
+      ),
+    }))
+    .filter((x) => x.say_instead.trim().length > 0);
 }
 
 app.post('/api/analyze', async (req, res) => {
@@ -285,7 +367,8 @@ app.post('/api/analyze', async (req, res) => {
     }
 
     const rawText =
-      (await claudeComplete(`${ANALYSIS_PROMPT}${transcript}`, 8192)) || '{}';
+      (await claudeComplete(`${ANALYSIS_PROMPT}${transcript}`, 16384)) ||
+      '{}';
     let data;
     try {
       data = JSON.parse(stripJsonMarkdown(rawText));
@@ -353,6 +436,11 @@ app.post('/api/analyze', async (req, res) => {
       callback_path_exists: Boolean(data.callback_path_exists),
       friction_tags: ensureArray(data.friction_tags),
       trust_signals: ensureArray(data.trust_signals),
+      script_fixes: normalizeScriptFixes(data.script_fixes),
+      next_play_line:
+        typeof data.next_play_line === 'string'
+          ? data.next_play_line.trim()
+          : '',
       lost_revenue_risk: data.lost_revenue_risk || 'medium',
       scoring_notes: data.scoring_notes || '',
     });
@@ -387,8 +475,29 @@ app.post('/api/calls', (req, res) => {
 
 app.delete('/api/calls/:id', (req, res) => {
   try {
+    const calls = callsStore.readAll();
+    const found = calls.find(
+      (c) => String(c.id) === String(req.params.id)
+    );
+    if (found?.audioKey) {
+      unlinkArchivedAudio(found.audioKey);
+    }
     callsStore.remove(req.params.id);
     res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/audio/:audioKey', (req, res) => {
+  try {
+    const audioKey = decodeURIComponent(req.params.audioKey);
+    const filePath = resolvedAudioPath(audioKey);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Audio not found' });
+    }
+    res.setHeader('Content-Type', 'audio/wav');
+    res.sendFile(filePath);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

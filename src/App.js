@@ -139,6 +139,7 @@ function App() {
         return;
       }
       const { transcript } = transcribeBody;
+      const storedAudioKey = transcribeBody.audioKey || null;
 
       setJobStatus((s) => ({
         ...s,
@@ -164,6 +165,7 @@ function App() {
         id,
         filename: audioFile.name,
         transcript,
+        ...(storedAudioKey ? { audioKey: storedAudioKey } : {}),
         ...analysis,
         uploadedAt,
         savedAt,
