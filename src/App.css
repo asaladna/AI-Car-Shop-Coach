@@ -574,6 +574,39 @@ body {
   color: #4e342e;
 }
 
+.playbook-hints {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  background: #e8f5e9;
+  border: 1px solid #a5d6a7;
+  border-radius: 10px;
+}
+
+.playbook-hints-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #1b5e20;
+}
+
+.playbook-hints-intro {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #33691e;
+  line-height: 1.45;
+}
+
+.playbook-hints-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #1b5e20;
+}
+
 .script-prescription {
   margin: 0 0 20px;
   padding: 16px 18px;
@@ -937,6 +970,164 @@ body {
   font-size: 16px;
   font-weight: 600;
   line-height: 1.45;
+}
+
+.coaching-playbook-spotlight {
+  margin-top: 22px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+}
+
+.coaching-playbook-spotlight-title {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #047857;
+}
+
+.coaching-playbook-spotlight-body {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #064e3b;
+}
+
+.coaching-playbook-spotlight-meta {
+  margin: 0;
+  font-size: 12px;
+  color: #059669;
+}
+
+.coaching-objection-card {
+  margin-top: 22px;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #c4b5fd;
+  box-shadow: 0 2px 14px rgba(91, 33, 182, 0.08);
+}
+
+.coaching-objection-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  color: #5b21b6;
+}
+
+.coaching-objection-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #6d28d9;
+  line-height: 1.45;
+}
+
+.coaching-objection-bullets {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: #1e1b4b;
+}
+
+.coaching-objection-questions {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #ede9fe;
+}
+
+.coaching-objection-qlabel {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #7c3aed;
+  margin-bottom: 8px;
+}
+
+.coaching-objection-questions ul,
+.coaching-value-stack ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: #312e81;
+}
+
+.coaching-value-stack {
+  margin-top: 12px;
+}
+
+.coaching-playbook-frames {
+  margin-top: 22px;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.coaching-frames-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.coaching-frames-intro {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.coaching-great-news-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  font-size: 13px;
+  color: #9a3412;
+  line-height: 1.45;
+}
+
+.coaching-great-news-box strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #c2410c;
+}
+
+.coaching-frame-details {
+  margin-bottom: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #fff;
+}
+
+.coaching-frame-details summary {
+  font-weight: 700;
+  font-size: 14px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.coaching-frame-details ol {
+  margin: 10px 0 4px;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475569;
 }
 
 .coaching-reinforce {

@@ -3,6 +3,11 @@
  */
 
 const { isExcludedCall } = require('./storage/callsStore');
+const {
+  objectionKeyForFrictionTag,
+  getObjectionPlaybook,
+  getPlaybookStaticPanels,
+} = require('./playbookContext');
 
 const DEFAULT_SCRIPT =
   "Let's go ahead and get you in today — what works better, morning or afternoon?";
@@ -138,6 +143,39 @@ function computeCoachingCorner(calls, opts = {}) {
       ? weeklyLines[Math.floor(Math.random() * weeklyLines.length)]
       : null;
 
+  const playbookPanels = getPlaybookStaticPanels();
+  let objectionFocus = null;
+  if (topTag) {
+    const ok = objectionKeyForFrictionTag(topTag);
+    if (ok) objectionFocus = getObjectionPlaybook(ok);
+  }
+
+  const hintPool = [];
+  const seenHints = new Set();
+  for (const c of sortedByTime.slice(0, 25)) {
+    const h = c.playbook_hints;
+    if (Array.isArray(h)) {
+      for (const line of h) {
+        const t = typeof line === 'string' ? line.trim() : '';
+        if (t && !seenHints.has(t)) {
+          seenHints.add(t);
+          hintPool.push(t);
+        }
+      }
+    }
+  }
+  const playbookHintSpotlight =
+    hintPool.length > 0
+      ? hintPool[Math.floor(Math.random() * hintPool.length)]
+      : null;
+
+  const baseReinforcement = [
+    'Sell the visit, not the explanation',
+    'Lock the time before you hang up',
+    'Binary choices beat vague “let me know”',
+    'Use “investment” language; never “bad news” — pair concerns with a true upside',
+  ];
+
   return {
     scriptOfTheWeek,
     alternateScript,
@@ -152,11 +190,10 @@ function computeCoachingCorner(calls, opts = {}) {
     secondFrictionTag: secondTag,
     scoredCallCount: list.length,
     scriptSource,
-    reinforcement: [
-      'Sell the visit, not the explanation',
-      'Lock the time before you hang up',
-      'Binary choices beat vague “let me know”',
-    ],
+    reinforcement: baseReinforcement,
+    playbookHintSpotlight,
+    playbookPanels,
+    objectionFocus,
   };
 }
 

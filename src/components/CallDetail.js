@@ -56,6 +56,21 @@ export default function CallDetail({ call, onDeleteCall }) {
             </div>
           )}
 
+          {call.playbook_hints?.length > 0 && (
+            <div className="playbook-hints">
+              <h3 className="playbook-hints-title">AutoShopAIX playbook habits</h3>
+              <p className="playbook-hints-intro">
+                Concrete habits for the next call — aligned with your shop coaching
+                playbook (not legal warranty copy).
+              </p>
+              <ul className="playbook-hints-list">
+                {call.playbook_hints.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(call.script_fixes?.length > 0 || call.next_play_line) && (
             <div className="script-prescription">
               <h3 className="script-prescription-title">Next play — exact scripts</h3>

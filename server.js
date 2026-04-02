@@ -12,6 +12,10 @@ const {
   validateAudioForTranscription,
   transcriptLooksEmpty,
 } = require('./audioPreflight');
+const {
+  buildAnalysisPlaybookBrief,
+  normalizePlaybookHints,
+} = require('./playbookContext');
 
 const uploadDir = path.join(__dirname, 'uploads');
 const audioArchiveDir = path.join(__dirname, 'data', 'audio');
@@ -189,7 +193,7 @@ function normalizeCallType(raw) {
   return 'other';
 }
 
-const ANALYSIS_PROMPT = `You are a service advisor call scoring engine for an auto repair shop. You will be given a transcript of a phone call. Your job is to analyze it and return a structured JSON score.
+const ANALYSIS_PROMPT_CORE = `You are a service advisor call scoring engine for an auto repair shop. You will be given a transcript of a phone call. Your job is to analyze it and return a structured JSON score.
 
 ---
 
@@ -332,7 +336,7 @@ REQUIRED for customer_opportunity calls:
 3. Each script_fix MUST include:
    - friction_tag: string (from the friction list, or "missed_opportunity")
    - what_went_wrong: one sharp sentence — what happened on THIS call (quote or paraphrase the moment)
-   - say_instead: EXACT words the advisor should say on the NEXT similar call — 1–3 sentences, natural spoken English, ready to memorize. Use assume-the-appointment language, binary choices ("morning or afternoon"), reassurance, or clear next step as appropriate. NO vague advice like "be more confident" — only DIALOGUE they can repeat.
+   - say_instead: EXACT words the advisor should say on the NEXT similar call — 1–3 sentences, natural spoken English, ready to memorize. Use assume-the-appointment language, binary choices ("morning or afternoon"), reassurance, or clear next step as appropriate. Prefer "investment" over casual "price" talk; never use the phrase "bad news." When the moment involves bad vehicle news, include an immediate short "great news" upside in the SAME suggested dialogue when it can be truthful. NO vague advice like "be more confident" — only DIALOGUE they can repeat.
 
 BAD example (too vague): "Work on closing."
 GOOD example for no_clear_next_step: "Let's go ahead and get you in today—what works better, morning or afternoon?"
@@ -363,11 +367,21 @@ These 3 lines must be DISTINCT (not three versions of the same idea).
 
 ---
 
+STEP 9 — PLAYBOOK HINTS (AUTOSHOPAIX / SHOP COACHING ALIGNMENT)
+
+REQUIRED for customer_opportunity calls:
+- Output playbook_hints as an array of EXACTLY 2–4 short strings (each under 200 characters).
+- Each string is ONE concrete floor habit tied to THIS transcript: e.g. early media check, second media check after showing failure, pair concern with immediate "great news" upside, use "investment" language in prescribed dialogue, re-engagement question instead of monologue, assume-the-visit close, prep for price or callback objection.
+- Plain English only — NO snake_case, NO friction tag codes, NO JSON keys.
+- If the call was already strong, give "next 5%" playbook habits still aligned with ISO / PMI / maintenance structure.
+
+---
+
 OUTPUT FORMAT
 
 Return ONLY valid JSON. No commentary, no markdown, no explanation outside the JSON.
 
-For customer_opportunity calls, use exactly this structure (single values for enums, arrays for friction_tags, trust_signals, and script_fixes):
+For customer_opportunity calls, use exactly this structure (single values for enums, arrays for friction_tags, trust_signals, script_fixes, weekly_coaching_priorities, and playbook_hints):
 
 {
   "short_title": "Brief topic title from transcript",
@@ -400,12 +414,17 @@ For customer_opportunity calls, use exactly this structure (single values for en
     "Lead with empathy before you quote price",
     "Confirm the best callback number before you hang up"
   ],
+  "playbook_hints": [
+    "After you show the failure, pause and confirm they saw that spot in the video",
+    "State the total investment once, then immediately give one true upside"
+  ],
   "lost_revenue_risk": "high",
-  "scoring_notes": "2–3 sentence plain-English summary of why this call scored the way it did. Be specific. Name the exact moment(s) that helped or hurt."
+  "scoring_notes": "2–3 sentence plain-English summary of why this call scored the way it did. Be specific. Name the exact moment(s) that helped or hurt. Note if the call resembled an ISO, PMI, or maintenance conversation when obvious."
 }
-
-TRANSCRIPT:
 `;
+
+const ANALYSIS_PROMPT =
+  ANALYSIS_PROMPT_CORE + buildAnalysisPlaybookBrief() + '\nTRANSCRIPT:\n';
 
 app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
   if (!req.file) {
@@ -603,6 +622,7 @@ app.post('/api/analyze', async (req, res) => {
       weekly_coaching_priorities: normalizeWeeklyPriorities(
         data.weekly_coaching_priorities
       ),
+      playbook_hints: normalizePlaybookHints(data.playbook_hints),
       lost_revenue_risk: data.lost_revenue_risk || 'medium',
       scoring_notes: data.scoring_notes || '',
     });

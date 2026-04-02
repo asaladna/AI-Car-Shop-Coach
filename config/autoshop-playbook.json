@@ -1,0 +1,247 @@
+{
+  "playbook_name": "AutoShopAIX External Call Playbook",
+  "version": "1.1",
+  "source_of_truth": "Auto Shop Answers Script Master List",
+  "rules": {
+    "authority": [
+      "Use Auto Shop Answers as the only source of truth for facts, warranty terms, coverage, payment options, intervals, and objection logic.",
+      "Do not invent new warranties, guarantees, programs, or third-party coverage limits."
+    ],
+    "global_style": {
+      "audience": "advisor_only",
+      "tone_default": ["simple", "warm", "confident"],
+      "jargon_policy": "Use technical jargon only if requested or if the transcript shows the customer asked for detail.",
+      "customer_lines_allowed": false,
+      "meta_allowed": false,
+      "emoji_policy": "Use only emojis already present in shop-approved source scripts; default to none in scored feedback.",
+      "forbidden_phrases": ["bad news"],
+      "pricing_word": "investment"
+    },
+    "engagement_rules": {
+      "max_monologue_seconds": 90,
+      "reengage_every_60_to_90_seconds": true,
+      "sample_questions": [
+        "Did you get a chance to see that?",
+        "Have you felt that while driving?",
+        "How long have you noticed that?",
+        "Would you agree that...?"
+      ],
+      "media_reengagement_iso": [
+        "Did you get a chance to look through those?",
+        "Did you see that part in the video where...?"
+      ]
+    },
+    "great_news_rule": {
+      "required": true,
+      "description": "After presenting failure, wear, leak, overdue service, or safety concern, follow immediately with a short true upside. After stating total investment, follow immediately with a great-news upside.",
+      "acceptable_upsides": [
+        "We caught it before it caused more expensive damage.",
+        "We caught it before it stranded you.",
+        "We can handle it today while it's already in the bay.",
+        "We already have the parts available.",
+        "This is covered under the warranty terms your shop authorizes you to state.",
+        "We caught it before it ruined related components."
+      ]
+    }
+  },
+  "routing": {
+    "default_first_interaction": "PREP",
+    "manual_overrides": ["PREP:", "LIVE:", "LIVE FULL:"],
+    "base_detection": {
+      "first_base": "ISO",
+      "second_base": "PMI",
+      "third_base": "MAINTENANCE"
+    },
+    "live_triggers": [
+      "selling the car",
+      "price too high",
+      "talk to spouse",
+      "call you back",
+      "no money",
+      "going to wait",
+      "need car today",
+      "in a hurry",
+      "parts and labor breakdown"
+    ]
+  },
+  "call_frameworks": {
+    "ISO": {
+      "header": "### ISO SCRIPT",
+      "required_checkpoints_in_order": [
+        "Is now a good time to talk?",
+        "Credibility: I personally inspected your vehicle with my ASE-certified technician.",
+        "Media confirmation: ask whether they saw pictures/videos.",
+        "Positive findings first.",
+        "Present finding/failure clearly.",
+        "State safety concern calmly and clearly if applicable.",
+        "State total investment confidently.",
+        "Immediately state warranty and assume the sale.",
+        "Confirm best callback number.",
+        "Mention complementary bumper-to-bumper inspection."
+      ]
+    },
+    "PMI": {
+      "header": "### PMI SCRIPT",
+      "required_checkpoints_in_order": [
+        "Open with repair progress update.",
+        "Credibility: advisor and certified technician completed bumper-to-bumper inspection.",
+        "Sell the rest of the car using underhood, mid-rise, full-rise.",
+        "Use positives in each section.",
+        "Present the additional issue clearly.",
+        "State safety concern calmly and clearly if applicable.",
+        "State investment and combined investment if relevant.",
+        "Immediately state warranty and same-visit convenience.",
+        "Assume the sale.",
+        "Confirm callback number.",
+        "End with: no more safety concerns, only maintenance may remain."
+      ]
+    },
+    "MAINTENANCE": {
+      "header": "### MAINTENANCE SCRIPT",
+      "required_checkpoints_in_order": [
+        "Ask if now is a good time.",
+        "Give repair progress update.",
+        "State that advisor reviewed vehicle history with certified technician.",
+        "List due services per shop-approved schedule (do not invent OEM or third-party program details).",
+        "Explain why fluids matter in simple terms by default: pressure, lubrication, temperature control.",
+        "Ask tech-level question: How technical do you want this? (simple / standard / technical)",
+        "Offer technical explanation only if requested.",
+        "Describe any protection plan only using facts from Auto Shop Answers — never invent tiers or dollar caps.",
+        "State total investment.",
+        "Assume the sale and confirm callback number."
+      ],
+      "simple_benefits": [
+        "Fluids maintain pressure.",
+        "Fluids provide lubrication.",
+        "Fluids help control heat.",
+        "Worn-out fluid accelerates internal wear."
+      ]
+    }
+  },
+  "objections": {
+    "selling_the_car": {
+      "label": "Selling the car",
+      "core_points": [
+        "Empathize first.",
+        "Reframe from current vehicle value to replacement cost.",
+        "Reinforce that the vehicle passed the big checks and has a strong foundation.",
+        "Close with total investment and assume move-forward."
+      ],
+      "optional_questions": [
+        "What were you thinking about replacing it with—new or used?",
+        "If you could buy this exact car today for this amount, knowing it's been inspected and is in good shape, would you buy it?"
+      ]
+    },
+    "price_too_high": {
+      "label": "Price too high",
+      "core_points": [
+        "Empathize first.",
+        "Ask whether lowest price or most value matters more.",
+        "Frame pricing around doing it right, certified techs, visuals, and warranty.",
+        "Close by avoiding regret from cheap repairs."
+      ],
+      "optional_questions": [
+        "Was there a price you were expecting?",
+        "Which part feels high to you—the parts, the labor, or the total?"
+      ]
+    },
+    "no_money": {
+      "label": "No money",
+      "core_points": [
+        "Empathize first.",
+        "Offer payment options per Auto Shop Answers only.",
+        "Keep same quality, same team, same warranty framing."
+      ]
+    },
+    "talk_to_spouse": {
+      "label": "Talk to spouse",
+      "core_points": [
+        "Empathize first.",
+        "Offer to speak directly with spouse.",
+        "Offer a 3-way call.",
+        "Reduce technical relay burden."
+      ]
+    },
+    "going_to_wait": {
+      "label": "Going to wait",
+      "core_points": [
+        "Clarify safety vs maintenance urgency.",
+        "State risk or longevity plainly.",
+        "Ask whether they plan to continue driving it or return soon.",
+        "Offer payment options if needed."
+      ]
+    },
+    "always_trying_to_sell_me": {
+      "label": "Always trying to sell me",
+      "core_points": [
+        "Acknowledge feeling without defensiveness.",
+        "State they are never obligated.",
+        "Explain professional obligation to inspect and report.",
+        "Offer to walk through inspection results."
+      ]
+    },
+    "need_car_today": {
+      "label": "Need car today",
+      "core_points": [
+        "Solve transportation first.",
+        "Offer loaner, shuttle, or pickup/drop-off if shop offers them.",
+        "Once logistics are solved, resume close.",
+        "Confirm callback number."
+      ]
+    },
+    "in_a_hurry": {
+      "label": "In a hurry",
+      "core_points": [
+        "Acknowledge time pressure.",
+        "Offer convenience options.",
+        "Remove time as the blocker.",
+        "Assume the sale and confirm callback number."
+      ]
+    },
+    "parts_and_labor_breakdown": {
+      "label": "Parts and labor breakdown",
+      "core_points": [
+        "Acknowledge concern.",
+        "Reframe around peace of mind, technician quality, warranty, and support.",
+        "Use included-value stack from source.",
+        "Ask a trust-based question and close."
+      ],
+      "value_stack": [
+        "ASE Master Certified technician",
+        "Nationwide warranty where applicable",
+        "Roadside assistance where applicable",
+        "Loaner vehicles",
+        "Customer pickup and drop-off",
+        "Hand wash and vacuum with every service"
+      ]
+    },
+    "call_you_back": {
+      "label": "Call you back",
+      "core_points": [
+        "Ask whether anything remains unanswered.",
+        "Uncover whether issue is price, timing, or trust.",
+        "If unresolved, schedule a specific callback window.",
+        "Text a summary if appropriate."
+      ]
+    }
+  },
+  "injectors": {
+    "ISO": "INJECT: ISO_CALL_TIPS — Use checkpoints in order; media confirmation early and again after fault; positive-before-concern; investment then warranty and assume sale; complementary inspection.",
+    "PMI": "INJECT: PMI_CALL_TIPS — Repair update; underhood / mid-rise / full-rise positives; additional concern; same-visit convenience; end with no remaining safety concerns, maintenance may remain.",
+    "MAINTENANCE": "INJECT: MAINTENANCE_TIPS — Simple benefits default; tech-level gate; only state protection plans from Auto Shop Answers; no invented tiers or dollar caps.",
+    "OBJECTION": "INJECT: OBJECTION_TIPS — Empathize first; clarifying question; reframe with source-approved value; confident close."
+  },
+  "friction_to_objection": {
+    "quoted_price_too_early": "price_too_high",
+    "argued_with_customer": "always_trying_to_sell_me",
+    "no_clear_next_step": "call_you_back",
+    "did_not_follow_up_on_hot_lead": "call_you_back",
+    "made_customer_do_the_work": "parts_and_labor_breakdown",
+    "failed_to_control_call": "in_a_hurry",
+    "created_confusion_or_anxiety": "call_you_back",
+    "technical_jargon_too_early": "parts_and_labor_breakdown",
+    "excessive_vehicle_questions_before_trust": "always_trying_to_sell_me",
+    "failed_to_answer_yes_first": "price_too_high",
+    "missed_opportunity": "call_you_back"
+  }
+}

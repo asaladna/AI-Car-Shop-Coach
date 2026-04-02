@@ -13,6 +13,9 @@ const emptyPayload = {
   scoredCallCount: 0,
   scriptSource: 'default',
   reinforcement: [],
+  playbookHintSpotlight: null,
+  playbookPanels: null,
+  objectionFocus: null,
 };
 
 export default function CoachingCorner({ locationFilter }) {
@@ -131,6 +134,107 @@ export default function CoachingCorner({ locationFilter }) {
             <section className="coaching-drill" aria-label="Drill line">
               <h3 className="coaching-drill-title">One drill for the floor</h3>
               <p className="coaching-drill-line">{data.drillLine}</p>
+            </section>
+          )}
+
+          {data.playbookHintSpotlight && (
+            <section
+              className="coaching-playbook-spotlight"
+              aria-label="Playbook spotlight from your calls"
+            >
+              <h3 className="coaching-playbook-spotlight-title">
+                Playbook spotlight
+              </h3>
+              <p className="coaching-playbook-spotlight-body">
+                {data.playbookHintSpotlight}
+              </p>
+              <p className="coaching-playbook-spotlight-meta">
+                Pulled from a recent scored call in this filter — refresh the page
+                for another random hint.
+              </p>
+            </section>
+          )}
+
+          {data.objectionFocus && data.objectionFocus.core_points?.length > 0 && (
+            <section
+              className="coaching-objection-card"
+              aria-label="Objection playbook"
+            >
+              <h3 className="coaching-objection-title">
+                Objection lane · {data.objectionFocus.label}
+              </h3>
+              <p className="coaching-objection-sub">
+                Mapped from your top friction trend. Run these on the floor.
+              </p>
+              <ul className="coaching-objection-bullets">
+                {data.objectionFocus.core_points.map((pt) => (
+                  <li key={pt}>{pt}</li>
+                ))}
+              </ul>
+              {data.objectionFocus.optional_questions?.length > 0 && (
+                <div className="coaching-objection-questions">
+                  <span className="coaching-objection-qlabel">Try asking</span>
+                  <ul>
+                    {data.objectionFocus.optional_questions.map((q) => (
+                      <li key={q}>{q}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {data.objectionFocus.value_stack?.length > 0 && (
+                <div className="coaching-value-stack">
+                  <span className="coaching-objection-qlabel">Value stack</span>
+                  <ul>
+                    {data.objectionFocus.value_stack.map((v) => (
+                      <li key={v}>{v}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
+          {data.playbookPanels?.isoCheckpoints?.length > 0 && (
+            <section className="coaching-playbook-frames" aria-label="ISO PMI Maintenance frames">
+              <h3 className="coaching-frames-title">AutoShopAIX checkpoints</h3>
+              <p className="coaching-frames-intro">
+                {data.playbookPanels.playbookName}
+                {data.playbookPanels.playbookVersion
+                  ? ` · v${data.playbookPanels.playbookVersion}`
+                  : ''}
+                . Use as a huddle cheat sheet — not legal copy; follow Auto Shop
+                Answers for exact warranty and program wording.
+              </p>
+              {data.playbookPanels.greatNewsRule ? (
+                <div className="coaching-great-news-box">
+                  <strong>Great news rule</strong>
+                  <p>{data.playbookPanels.greatNewsRule}</p>
+                </div>
+              ) : null}
+              <details className="coaching-frame-details">
+                <summary>ISO · first base</summary>
+                <ol>
+                  {data.playbookPanels.isoCheckpoints.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+              </details>
+              <details className="coaching-frame-details">
+                <summary>PMI · second base</summary>
+                <ol>
+                  {data.playbookPanels.pmiCheckpoints.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+              </details>
+              <details className="coaching-frame-details">
+                <summary>Maintenance · third base</summary>
+                <ol>
+                  {data.playbookPanels.maintenanceCheckpoints.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+              </details>
             </section>
           )}
 
