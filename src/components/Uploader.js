@@ -6,13 +6,14 @@ function wavOnly(fileList) {
   );
 }
 
-export default function Uploader({ onProcessFiles, jobStatus }) {
+export default function Uploader({ onProcessFiles, jobStatus, ready = true }) {
   const inputRef = useRef(null);
   const busy = jobStatus?.busy;
+  const canUse = ready && !busy;
 
   const runFiles = (fileList) => {
     const wav = wavOnly(fileList);
-    if (!wav.length || busy) return;
+    if (!wav.length || !canUse) return;
     void onProcessFiles(wav);
   };
 
@@ -23,15 +24,15 @@ export default function Uploader({ onProcessFiles, jobStatus }) {
 
   return (
     <div
-      className={`uploader ${busy ? 'uploader-busy' : ''}`}
-      onClick={() => !busy && inputRef.current?.click()}
+      className={`uploader ${busy || !ready ? 'uploader-busy' : ''}`}
+      onClick={() => canUse && inputRef.current?.click()}
       onDrop={handleDrop}
       onDragOver={(e) => e.preventDefault()}
       role="button"
-      tabIndex={busy ? -1 : 0}
+      tabIndex={canUse ? 0 : -1}
       aria-busy={busy}
       onKeyDown={(e) => {
-        if (busy) return;
+        if (!canUse) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           inputRef.current?.click();
@@ -39,11 +40,13 @@ export default function Uploader({ onProcessFiles, jobStatus }) {
       }}
     >
       <p>
-        {busy
-          ? 'Processing… (see status below)'
-          : 'Drag & drop .wav files here (or click to choose)'}
+        {!ready
+          ? 'Loading saved library…'
+          : busy
+            ? 'Processing… (see status below)'
+            : 'Drag & drop .wav files here (or click to choose)'}
       </p>
-      {!busy && (
+      {ready && !busy && (
         <p className="uploader-hint">You can select or drop multiple files</p>
       )}
       <input
@@ -51,7 +54,7 @@ export default function Uploader({ onProcessFiles, jobStatus }) {
         type="file"
         accept=".wav,audio/wav"
         multiple
-        disabled={busy}
+        disabled={!canUse}
         onChange={(e) => {
           runFiles(e.target.files);
           e.target.value = '';

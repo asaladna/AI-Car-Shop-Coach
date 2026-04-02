@@ -6,6 +6,8 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { OpenAI } = require('openai');
 require('dotenv').config();
 
+const callsStore = require('./storage/callsStore');
+
 const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -354,6 +356,39 @@ app.post('/api/analyze', async (req, res) => {
       lost_revenue_risk: data.lost_revenue_risk || 'medium',
       scoring_notes: data.scoring_notes || '',
     });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/calls', (_req, res) => {
+  try {
+    res.json(callsStore.listSorted());
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/calls', (req, res) => {
+  try {
+    const call = req.body;
+    if (!call || typeof call !== 'object') {
+      return res.status(400).json({ error: 'Invalid body' });
+    }
+    if (call.id == null || call.id === '') {
+      return res.status(400).json({ error: 'Call id required' });
+    }
+    callsStore.upsert(call);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.delete('/api/calls/:id', (req, res) => {
+  try {
+    callsStore.remove(req.params.id);
+    res.json({ ok: true });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

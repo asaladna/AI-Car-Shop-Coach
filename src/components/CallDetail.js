@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function CallDetail({ call }) {
+export default function CallDetail({ call, onDeleteCall }) {
   const excluded = call.should_score === false || call.review_priority === 'exclude';
 
   return (
@@ -83,6 +83,25 @@ export default function CallDetail({ call }) {
 
       <p className="transcript-label">Transcript:</p>
       <p className="transcript">{call.transcript}</p>
+
+      {typeof onDeleteCall === 'function' && (
+        <button
+          type="button"
+          className="btn-remove-call"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (
+              window.confirm(
+                'Remove this call from saved history on the server?'
+              )
+            ) {
+              onDeleteCall(call.id);
+            }
+          }}
+        >
+          Remove from saved history
+        </button>
+      )}
     </div>
   );
 }

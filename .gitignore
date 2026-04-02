@@ -21,6 +21,9 @@
 
 /uploads
 
+# Local call history (transcripts + scores — do not commit)
+/data
+
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
