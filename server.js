@@ -7,6 +7,11 @@ const { OpenAI } = require('openai');
 require('dotenv').config();
 
 const callsStore = require('./storage/callsStore');
+const { computeCoachingCorner } = require('./coachingCorner');
+const {
+  validateAudioForTranscription,
+  transcriptLooksEmpty,
+} = require('./audioPreflight');
 
 const uploadDir = path.join(__dirname, 'uploads');
 const audioArchiveDir = path.join(__dirname, 'data', 'audio');
@@ -107,6 +112,71 @@ function stripJsonMarkdown(s) {
   return t.trim();
 }
 
+/**
+ * Claude sometimes wraps JSON in prose or truncates; extract the outermost object
+ * with string-aware `{` / `}` matching so braces inside quoted dialogue don't break us.
+ */
+function extractJsonObjectSlice(text) {
+  if (typeof text !== 'string') return null;
+  const start = text.indexOf('{');
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        escape = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+        continue;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+function parseAnalysisJson(rawText) {
+  const trimmed = stripJsonMarkdown(String(rawText || '').trim());
+  if (!trimmed) {
+    throw new Error('Empty analysis response');
+  }
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const slice = extractJsonObjectSlice(trimmed);
+    if (slice) {
+      return JSON.parse(slice);
+    }
+  }
+  try {
+    const slice = extractJsonObjectSlice(String(rawText || ''));
+    if (slice) {
+      return JSON.parse(stripJsonMarkdown(slice));
+    }
+  } catch {
+    /* fall through */
+  }
+  throw new Error('Failed to parse analysis response');
+}
+
 function normalizeCallType(raw) {
   const t = (raw || '').toLowerCase().trim();
   if (t.includes('customer_opportunity')) return 'customer_opportunity';
@@ -123,6 +193,16 @@ const ANALYSIS_PROMPT = `You are a service advisor call scoring engine for an au
 
 ---
 
+TITLE (EVERY RESPONSE)
+
+Always include "short_title": a scannable list title (4–12 words) derived ONLY from the transcript topic — not from filenames or .wav names.
+- Use Title Case or natural sentence case.
+- Describe what the call was about (vehicle issue, vendor topic, spam type, etc.).
+- Do NOT include full customer names, phone numbers, or street addresses.
+- Examples: "Brake Grinding, Visit Not Booked", "NAPA Parts Delivery Question", "Extended Warranty Robocall", "Check Engine Light — Tow Request"
+
+---
+
 STEP 1 — GATE CHECK
 
 Classify the call into one of these categories:
@@ -133,6 +213,7 @@ Classify the call into one of these categories:
 
 If the call is NOT customer_opportunity, return:
 {
+  "short_title": "Brief topic title from transcript",
   "call_type": "vendor",
   "performance_score": 0,
   "opportunity_value": 0,
@@ -260,6 +341,28 @@ GOOD example for no_clear_next_step: "Let's go ahead and get you in today—what
 
 ---
 
+STEP 8 — WEEKLY COACHING PRIORITIES (DAILY TRAINING, NOT DIAGNOSTIC CODES)
+
+Turn friction into what the advisor DRILLS this week. The friction_tags are for the scorecard; weekly_coaching_priorities are for the huddle.
+
+REQUIRED for customer_opportunity calls:
+- Output weekly_coaching_priorities: EXACTLY 3 strings.
+- Each is a short, imperative coaching headline (about 5–14 words) that a manager could put on a whiteboard for Monday's team meeting.
+- Start with strong verbs: Stop, Always, Never, Lead with, Close with, Confirm, Lock in, etc.
+- Written for humans — NO snake_case, NO underscores, NO internal codes like "technical_jargon_too_early". If you would write a tag like that, translate it into plain English action.
+
+BAD: "technical_jargon_too_early"
+GOOD: "Stop explaining parts before you've confirmed what's wrong with their car"
+
+BAD: "no_clear_next_step"
+GOOD: "Always close with two specific time options for the appointment"
+
+If the call was strong, still give 3 items — they should be "next 5%" refinements or habits to lock in, not empty praise.
+
+These 3 lines must be DISTINCT (not three versions of the same idea).
+
+---
+
 OUTPUT FORMAT
 
 Return ONLY valid JSON. No commentary, no markdown, no explanation outside the JSON.
@@ -267,6 +370,7 @@ Return ONLY valid JSON. No commentary, no markdown, no explanation outside the J
 For customer_opportunity calls, use exactly this structure (single values for enums, arrays for friction_tags, trust_signals, and script_fixes):
 
 {
+  "short_title": "Brief topic title from transcript",
   "call_type": "customer_opportunity",
   "performance_score": 0,
   "performance_breakdown": {
@@ -291,6 +395,11 @@ For customer_opportunity calls, use exactly this structure (single values for en
     }
   ],
   "next_play_line": "One memorizable line for the advisor's next call, or empty string",
+  "weekly_coaching_priorities": [
+    "Always close with two specific time options for the appointment",
+    "Lead with empathy before you quote price",
+    "Confirm the best callback number before you hang up"
+  ],
   "lost_revenue_risk": "high",
   "scoring_notes": "2–3 sentence plain-English summary of why this call scored the way it did. Be specific. Name the exact moment(s) that helped or hurt."
 }
@@ -308,11 +417,30 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
       .status(500)
       .json({ error: 'Missing OPENAI_API_KEY (required for Whisper)' });
   }
+
+  const preflight = validateAudioForTranscription(
+    req.file.path,
+    req.file.originalname
+  );
+  if (!preflight.ok) {
+    unlinkSafe(req.file.path);
+    return res.status(400).json({ error: preflight.message });
+  }
+
   try {
     const transcript = await openai.audio.transcriptions.create({
       file: fs.createReadStream(req.file.path),
       model: 'whisper-1',
     });
+
+    if (transcriptLooksEmpty(transcript.text)) {
+      unlinkSafe(req.file.path);
+      return res.status(400).json({
+        error:
+          'No speech detected in this recording. The file may be silent, too quiet, or not a voice call.',
+      });
+    }
+
     const audioKey = req.file.filename;
     if (isSafeAudioKey(audioKey)) {
       const dest = path.join(audioArchiveDir, audioKey);
@@ -335,6 +463,13 @@ function ensureArray(v) {
   return [];
 }
 
+function normalizeShortTitle(raw) {
+  if (typeof raw !== 'string') return '';
+  const t = raw.replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  return t.length > 140 ? `${t.slice(0, 137)}…` : t;
+}
+
 function normalizeScriptFixes(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -351,6 +486,15 @@ function normalizeScriptFixes(raw) {
       ),
     }))
     .filter((x) => x.say_instead.trim().length > 0);
+}
+
+function normalizeWeeklyPriorities(raw) {
+  if (!Array.isArray(raw)) return [];
+  const lines = raw
+    .filter((x) => typeof x === 'string' && x.trim())
+    .map((x) => x.replace(/\s+/g, ' ').trim())
+    .slice(0, 3);
+  return lines;
 }
 
 app.post('/api/analyze', async (req, res) => {
@@ -371,8 +515,14 @@ app.post('/api/analyze', async (req, res) => {
       '{}';
     let data;
     try {
-      data = JSON.parse(stripJsonMarkdown(rawText));
+      data = parseAnalysisJson(rawText);
     } catch {
+      if (process.env.ANALYSIS_PARSE_DEBUG === '1') {
+        console.error(
+          '[analyze] Unparseable model output (first 800 chars):\n',
+          String(rawText).slice(0, 800)
+        );
+      }
       return res.status(400).json({ error: 'Failed to parse analysis response' });
     }
 
@@ -387,6 +537,13 @@ app.post('/api/analyze', async (req, res) => {
     if (excluded) {
       return res.json({
         should_score: false,
+        short_title:
+          normalizeShortTitle(data.short_title) ||
+          (callType === 'vendor'
+            ? 'Vendor / B2B call'
+            : callType === 'spam'
+              ? 'Spam or solicitation'
+              : 'Non-customer call'),
         call_type: callType === 'customer_opportunity' ? 'other' : callType,
         performance_score: 0,
         opportunity_value: 0,
@@ -425,6 +582,8 @@ app.post('/api/analyze', async (req, res) => {
 
     res.json({
       should_score: true,
+      short_title:
+        normalizeShortTitle(data.short_title) || 'Customer service call',
       call_type: 'customer_opportunity',
       performance_score: perf,
       performance_breakdown: breakdown,
@@ -441,6 +600,9 @@ app.post('/api/analyze', async (req, res) => {
         typeof data.next_play_line === 'string'
           ? data.next_play_line.trim()
           : '',
+      weekly_coaching_priorities: normalizeWeeklyPriorities(
+        data.weekly_coaching_priorities
+      ),
       lost_revenue_risk: data.lost_revenue_risk || 'medium',
       scoring_notes: data.scoring_notes || '',
     });
@@ -452,6 +614,20 @@ app.post('/api/analyze', async (req, res) => {
 app.get('/api/calls', (_req, res) => {
   try {
     res.json(callsStore.listSorted());
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/coaching-corner', (req, res) => {
+  try {
+    const loc = req.query.location;
+    const locationFilter =
+      !loc || String(loc) === 'all' ? null : String(loc);
+    const payload = computeCoachingCorner(callsStore.listSorted(), {
+      locationFilter,
+    });
+    res.json(payload);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -469,7 +645,10 @@ app.post('/api/calls', (req, res) => {
     callsStore.upsert(call);
     res.json({ ok: true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const msg = error.message || 'Save failed';
+    const status =
+      msg === 'Excluded calls are not stored' ? 400 : 500;
+    res.status(status).json({ error: msg });
   }
 });
 

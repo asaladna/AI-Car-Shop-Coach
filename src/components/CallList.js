@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import CallDetail from './CallDetail';
+import { locationLabel } from '../locations';
 
 const PRIORITY_COLORS = {
   urgent: '#b71c1c',
@@ -9,10 +10,9 @@ const PRIORITY_COLORS = {
   good: '#2e7d32',
   /** Weak lead / low opportunity; still “low” review queue priority */
   low: '#757575',
-  exclude: '#bdbdbd',
 };
 
-const SECTION_ORDER = ['urgent', 'high', 'normal', 'good', 'low', 'exclude'];
+const SECTION_ORDER = ['urgent', 'high', 'normal', 'good', 'low'];
 
 const SECTION_TITLES = {
   urgent: 'Urgent — weak performance, strong opportunity',
@@ -20,13 +20,16 @@ const SECTION_TITLES = {
   normal: 'Normal',
   good: 'Good — advisor nailed it (high performance, low coaching need)',
   low: 'Low intent — weak lead or light follow-up',
-  exclude: 'Excluded (vendor / spam / other)',
 };
 
+function isExcludedCall(call) {
+  if (call.should_score === false) return true;
+  return (
+    String(call.review_priority || '').toLowerCase().trim() === 'exclude'
+  );
+}
+
 function listBucket(call) {
-  if (call.should_score === false || call.review_priority === 'exclude') {
-    return 'exclude';
-  }
   const p = (call.review_priority || 'normal').toLowerCase().trim();
   if (p === 'low') {
     const perf = Number(call.performance_score) || 0;
@@ -38,7 +41,6 @@ function listBucket(call) {
 }
 
 function rowBadgeLabel(bucket, call) {
-  if (bucket === 'exclude') return 'Excluded';
   if (bucket === 'good') return 'Good';
   if (bucket === 'low') return 'Low priority';
   const p = (call.review_priority || 'normal').toLowerCase().trim();
@@ -52,11 +54,14 @@ export default function CallList({
   calls,
   onDeleteCall,
   emptyMessage,
+  showLocationBadge = false,
 }) {
   const [expandedKey, setExpandedKey] = useState(null);
 
+  const visibleCalls = calls.filter((c) => !isExcludedCall(c));
+
   const bySection = SECTION_ORDER.reduce((acc, key) => {
-    acc[key] = calls.filter((c) => listBucket(c) === key);
+    acc[key] = visibleCalls.filter((c) => listBucket(c) === key);
     return acc;
   }, {});
 
@@ -77,7 +82,18 @@ export default function CallList({
         }
       >
         <div className="call-summary">
-          <strong>{call.filename}</strong>
+          <strong
+            className="call-title-main"
+            title={call.filename ? `File: ${call.filename}` : undefined}
+          >
+            {(call.short_title && String(call.short_title).trim()) ||
+              call.filename}
+          </strong>
+          {showLocationBadge && (
+            <span className="location-pill" title="Shop">
+              {locationLabel(call.location)}
+            </span>
+          )}
           <span
             className="tier-badge"
             style={{ backgroundColor: color }}
@@ -109,7 +125,7 @@ export default function CallList({
     );
   };
 
-  if (!calls.length) {
+  if (!visibleCalls.length) {
     return (
       <div className="call-list">
         <p className="call-list-empty">

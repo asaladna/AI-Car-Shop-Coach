@@ -1,7 +1,17 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Uploader from './components/Uploader';
 import CallList from './components/CallList';
+import CoachingCorner from './components/CoachingCorner';
 import Sidebar from './components/Sidebar';
+import {
+  LOCATION_FILTER_ALL,
+  filterCallsByLocation,
+  loadStoredLocationFilter,
+  loadStoredUploadLocation,
+  persistLocationFilter,
+  persistUploadLocation,
+  locationLabel,
+} from './locations';
 import './App.css';
 
 const initialJobStatus = {
@@ -47,17 +57,48 @@ function callsBySessionOrder(calls, sessionRecentIds) {
     .filter(Boolean);
 }
 
+function isExcludedCallRecord(call) {
+  if (!call || call.should_score === false) return true;
+  return (
+    String(call.review_priority || '').toLowerCase().trim() === 'exclude'
+  );
+}
+
 function App() {
   const [calls, setCalls] = useState([]);
   const [sessionRecentIds, setSessionRecentIds] = useState([]);
   const [activeView, setActiveView] = useState('upload');
+  const [locationFilter, setLocationFilter] = useState(loadStoredLocationFilter);
+  const [uploadLocation, setUploadLocation] = useState(loadStoredUploadLocation);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [error, setError] = useState(null);
   const [jobStatus, setJobStatus] = useState(initialJobStatus);
 
+  useEffect(() => {
+    persistLocationFilter(locationFilter);
+  }, [locationFilter]);
+
+  useEffect(() => {
+    persistUploadLocation(uploadLocation);
+  }, [uploadLocation]);
+
+  const effectiveUploadLocation =
+    locationFilter === LOCATION_FILTER_ALL
+      ? uploadLocation
+      : locationFilter;
+
+  const filteredLibraryCalls = useMemo(
+    () => filterCallsByLocation(calls, locationFilter),
+    [calls, locationFilter]
+  );
+
   const recentCalls = useMemo(
-    () => callsBySessionOrder(calls, sessionRecentIds),
-    [calls, sessionRecentIds]
+    () =>
+      filterCallsByLocation(
+        callsBySessionOrder(calls, sessionRecentIds),
+        locationFilter
+      ),
+    [calls, sessionRecentIds, locationFilter]
   );
 
   useEffect(() => {
@@ -70,13 +111,16 @@ function App() {
             const byId = new Map();
             data.forEach((c) => byId.set(String(c.id), c));
             prev.forEach((c) => {
+              if (isExcludedCallRecord(c)) return;
               if (!byId.has(String(c.id))) byId.set(String(c.id), c);
             });
-            return Array.from(byId.values()).sort(
-              (a, b) =>
-                (Date.parse(b.savedAt || b.uploadedAt || 0) || 0) -
-                (Date.parse(a.savedAt || a.uploadedAt || 0) || 0)
-            );
+            return Array.from(byId.values())
+              .filter((c) => !isExcludedCallRecord(c))
+              .sort(
+                (a, b) =>
+                  (Date.parse(b.savedAt || b.uploadedAt || 0) || 0) -
+                  (Date.parse(a.savedAt || a.uploadedAt || 0) || 0)
+              );
           });
         }
       })
@@ -115,6 +159,9 @@ function App() {
     if (!wavFiles.length) return;
     setError(null);
 
+    const skipped = [];
+    let savedCount = 0;
+
     for (let i = 0; i < wavFiles.length; i++) {
       const audioFile = wavFiles[i];
       setJobStatus({
@@ -132,12 +179,24 @@ function App() {
         method: 'POST',
         body: formData,
       });
-      const transcribeBody = await transcribeRes.json();
+      let transcribeBody = {};
+      try {
+        transcribeBody = await transcribeRes.json();
+      } catch {
+        transcribeBody = {};
+      }
+
       if (!transcribeRes.ok) {
-        setError(transcribeBody.error || 'Transcription failed');
+        const msg = transcribeBody.error || 'Transcription failed';
+        if (transcribeRes.status === 400) {
+          skipped.push(`${audioFile.name} — ${msg}`);
+          continue;
+        }
+        setError(msg);
         setJobStatus(initialJobStatus);
         return;
       }
+
       const { transcript } = transcribeBody;
       const storedAudioKey = transcribeBody.audioKey || null;
 
@@ -151,11 +210,36 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ transcript }),
       });
-      const analysis = await analyzeRes.json();
+      let analysis = {};
+      try {
+        analysis = await analyzeRes.json();
+      } catch {
+        analysis = {};
+      }
+
       if (!analyzeRes.ok) {
-        setError(analysis.error || 'Analysis failed');
+        const msg = analysis.error || 'Analysis failed';
+        if (analyzeRes.status === 400) {
+          skipped.push(`${audioFile.name} — ${msg}`);
+          continue;
+        }
+        setError(msg);
         setJobStatus(initialJobStatus);
         return;
+      }
+
+      const excluded =
+        analysis.should_score === false ||
+        String(analysis.review_priority || '')
+          .toLowerCase()
+          .trim() === 'exclude';
+
+      if (excluded) {
+        const reason =
+          analysis.exclusion_reason ||
+          'Not a scorable customer call (vendor, spam, or other).';
+        skipped.push(`${audioFile.name} — ${reason}`);
+        continue;
       }
 
       const id = newCallId();
@@ -164,6 +248,7 @@ function App() {
       const record = {
         id,
         filename: audioFile.name,
+        location: effectiveUploadLocation,
         transcript,
         ...(storedAudioKey ? { audioKey: storedAudioKey } : {}),
         ...analysis,
@@ -179,6 +264,7 @@ function App() {
         return;
       }
 
+      savedCount += 1;
       setCalls((prev) => [
         record,
         ...prev.filter((c) => String(c.id) !== String(id)),
@@ -187,6 +273,16 @@ function App() {
     }
 
     setJobStatus(initialJobStatus);
+
+    if (skipped.length && savedCount > 0) {
+      setError(
+        `Saved ${savedCount} · skipped ${skipped.length}: ${skipped.join(' · ')}`
+      );
+    } else if (skipped.length) {
+      setError(`Skipped ${skipped.length} file(s): ${skipped.join(' · ')}`);
+    } else {
+      setError(null);
+    }
   };
 
   const progressPct = jobStatus.busy
@@ -195,7 +291,12 @@ function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar activeView={activeView} onNavigate={setActiveView} />
+      <Sidebar
+        activeView={activeView}
+        onNavigate={setActiveView}
+        locationFilter={locationFilter}
+        onLocationFilterChange={setLocationFilter}
+      />
 
       <div className="app-main">
         {error && <div className="app-error">{error}</div>}
@@ -220,6 +321,30 @@ function App() {
                 .
               </p>
             </header>
+
+            {locationFilter === LOCATION_FILTER_ALL && (
+              <div className="upload-location-bar">
+                <label htmlFor="upload-location-select">
+                  Tag new uploads as
+                </label>
+                <select
+                  id="upload-location-select"
+                  className="upload-location-select"
+                  value={uploadLocation}
+                  onChange={(e) => setUploadLocation(e.target.value)}
+                >
+                  <option value="alpharetta">Alpharetta</option>
+                  <option value="sandy_springs">Sandy Springs</option>
+                </select>
+              </div>
+            )}
+
+            {locationFilter !== LOCATION_FILTER_ALL && (
+              <p className="upload-location-fixed">
+                New uploads are tagged{' '}
+                <strong>{locationLabel(locationFilter)}</strong>.
+              </p>
+            )}
 
             <Uploader
               onProcessFiles={processFiles}
@@ -276,15 +401,26 @@ function App() {
                 <p className="panel-section-hint">
                   Calls from this browser session only. Full history lives in
                   Call Library.
+                  {locationFilter !== LOCATION_FILTER_ALL &&
+                    ` Filtered: ${locationLabel(locationFilter)}.`}
                 </p>
                 <CallList
                   calls={recentCalls}
                   onDeleteCall={handleDeleteCall}
-                  emptyMessage="No uploads in this session yet. Add a .wav above — results appear here and in Call Library."
+                  showLocationBadge={locationFilter === LOCATION_FILTER_ALL}
+                  emptyMessage={
+                    locationFilter === LOCATION_FILTER_ALL
+                      ? 'No uploads in this session yet. Add a .wav above — results appear here and in Call Library.'
+                      : `No uploads in this session for ${locationLabel(locationFilter)}. Switch location or upload a .wav.`
+                  }
                 />
               </section>
             )}
           </>
+        )}
+
+        {activeView === 'coaching' && (
+          <CoachingCorner locationFilter={locationFilter} />
         )}
 
         {activeView === 'library' && (
@@ -294,15 +430,23 @@ function App() {
               <p>
                 Every scored call stored on this machine. Use this list for
                 review and historical context.
+                {locationFilter === LOCATION_FILTER_ALL
+                  ? ' Unassigned (legacy) calls only appear when viewing All locations.'
+                  : ` Showing ${locationLabel(locationFilter)} only.`}
               </p>
             </header>
             {!historyLoaded ? (
               <div className="app-loading">Loading call library…</div>
             ) : (
               <CallList
-                calls={calls}
+                calls={filteredLibraryCalls}
                 onDeleteCall={handleDeleteCall}
-                emptyMessage="No calls saved yet. Upload audio from the Upload page."
+                showLocationBadge={locationFilter === LOCATION_FILTER_ALL}
+                emptyMessage={
+                  locationFilter === LOCATION_FILTER_ALL
+                    ? 'No calls saved yet. Upload audio from the Upload page.'
+                    : `No calls saved for ${locationLabel(locationFilter)}. Switch to All or upload with this location selected.`
+                }
               />
             )}
           </>

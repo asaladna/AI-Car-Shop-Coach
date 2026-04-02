@@ -1,4 +1,5 @@
 import React from 'react';
+import { locationLabel } from '../locations';
 
 export default function CallDetail({ call, onDeleteCall }) {
   const excluded = call.should_score === false || call.review_priority === 'exclude';
@@ -10,6 +11,17 @@ export default function CallDetail({ call, onDeleteCall }) {
     <div className="call-detail">
       <p>
         <strong>Call type:</strong> {call.call_type}
+      </p>
+      <p>
+        <strong>Location:</strong> {locationLabel(call.location)}
+      </p>
+      {call.short_title && String(call.short_title).trim() ? (
+        <p>
+          <strong>Title:</strong> {call.short_title}
+        </p>
+      ) : null}
+      <p className="call-original-filename">
+        <strong>Original file:</strong> {call.filename}
       </p>
 
       {audioSrc && (
@@ -33,6 +45,17 @@ export default function CallDetail({ call, onDeleteCall }) {
         </p>
       ) : (
         <>
+          {call.weekly_coaching_priorities?.length > 0 && (
+            <div className="weekly-priorities">
+              <h3 className="weekly-priorities-title">This week on the whiteboard</h3>
+              <ul className="weekly-priorities-list">
+                {call.weekly_coaching_priorities.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(call.script_fixes?.length > 0 || call.next_play_line) && (
             <div className="script-prescription">
               <h3 className="script-prescription-title">Next play — exact scripts</h3>
