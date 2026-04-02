@@ -102,6 +102,29 @@ const PRACTICE_CATEGORIES = new Set([
 ]);
 const PRACTICE_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
 
+const OPENAI_TTS_VOICES = new Set([
+  'alloy',
+  'ash',
+  'ballad',
+  'coral',
+  'echo',
+  'fable',
+  'onyx',
+  'nova',
+  'sage',
+  'shimmer',
+  'verse',
+  'marin',
+  'cedar',
+]);
+
+const PRACTICE_TTS_MODEL =
+  process.env.PRACTICE_TTS_MODEL || 'gpt-4o-mini-tts';
+
+const PRACTICE_TTS_INSTRUCTIONS =
+  process.env.PRACTICE_TTS_INSTRUCTIONS ||
+  'Speak as a real customer at an independent auto repair shop: natural, conversational US English, calm pace, not theatrical or robotic.';
+
 function normalizePracticeDebrief(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const clamp = (n) => Math.min(100, Math.max(0, Number(n) || 0));
@@ -757,7 +780,49 @@ app.get('/api/audio/:audioKey', (req, res) => {
 
 app.get('/api/practice/config', (_req, res) => {
   try {
-    res.json({ scenarios: practiceCoach.loadScenarios() });
+    const hasOpenAiKey = !!String(process.env.OPENAI_API_KEY || '').trim();
+    res.json({
+      scenarios: practiceCoach.loadScenarios(),
+      openaiTts: hasOpenAiKey,
+      practiceTtsModel: hasOpenAiKey ? PRACTICE_TTS_MODEL : null,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/practice/tts', async (req, res) => {
+  try {
+    if (!String(process.env.OPENAI_API_KEY || '').trim()) {
+      return res
+        .status(503)
+        .json({ error: 'OpenAI TTS not configured (set OPENAI_API_KEY)' });
+    }
+    const text = String(req.body?.text || '').trim();
+    if (!text) {
+      return res.status(400).json({ error: 'text required' });
+    }
+    if (text.length > 4096) {
+      return res.status(400).json({ error: 'text too long (max 4096 chars)' });
+    }
+    const requested = String(req.body?.voice || 'coral').toLowerCase();
+    const voice = OPENAI_TTS_VOICES.has(requested) ? requested : 'coral';
+
+    const params = {
+      model: PRACTICE_TTS_MODEL,
+      voice,
+      input: text,
+      response_format: 'mp3',
+    };
+    if (String(PRACTICE_TTS_MODEL).includes('gpt-4o-mini-tts')) {
+      params.instructions = PRACTICE_TTS_INSTRUCTIONS;
+    }
+
+    const response = await openai.audio.speech.create(params);
+    const buf = Buffer.from(await response.arrayBuffer());
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(buf);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

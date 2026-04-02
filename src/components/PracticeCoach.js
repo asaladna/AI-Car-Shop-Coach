@@ -42,6 +42,44 @@ const emptyScenarios = {
   new_customer_visit: [],
 };
 
+function getSpeechRecognitionConstructor() {
+  if (typeof window === 'undefined') return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function pickDefaultTtsVoice(voices) {
+  if (!voices || !voices.length) return null;
+  const en = voices.filter((v) => /^en(-|$)/i.test(v.lang || ''));
+  const pool = en.length ? en : voices;
+  return pool[0];
+}
+
+function speakCustomerText(text, voice) {
+  if (typeof window === 'undefined' || !window.speechSynthesis) return;
+  const t = String(text || '').trim();
+  if (!t) return;
+  stopBrowserSpeech();
+  const u = new SpeechSynthesisUtterance(t);
+  u.rate = 0.98;
+  u.pitch = 1;
+  if (voice) u.voice = voice;
+  window.speechSynthesis.speak(u);
+}
+
+function stopBrowserSpeech() {
+  if (typeof window !== 'undefined' && window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+const OPENAI_TTS_VOICE_OPTIONS = [
+  { id: 'coral', label: 'Coral — warm, natural' },
+  { id: 'nova', label: 'Nova' },
+  { id: 'sage', label: 'Sage' },
+  { id: 'shimmer', label: 'Shimmer' },
+  { id: 'alloy', label: 'Alloy' },
+];
+
 export default function PracticeCoach() {
   const [scenariosByCat, setScenariosByCat] = useState(emptyScenarios);
   const [configError, setConfigError] = useState(null);
@@ -59,10 +97,173 @@ export default function PracticeCoach() {
   const [debrief, setDebrief] = useState(null);
   const [error, setError] = useState(null);
 
+  const speechSupported = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+    []
+  );
+  const ttsSupported = useMemo(
+    () => typeof window !== 'undefined' && !!window.speechSynthesis,
+    []
+  );
+
+  const [speakReplies, setSpeakReplies] = useState(true);
+  const [autoSendVoice, setAutoSendVoice] = useState(true);
+  const [listening, setListening] = useState(false);
+  const [ttsVoices, setTtsVoices] = useState([]);
+  const [ttsVoiceUri, setTtsVoiceUri] = useState('');
+  const [openaiTtsAvailable, setOpenaiTtsAvailable] = useState(false);
+  const [customerVoiceEngine, setCustomerVoiceEngine] = useState('browser');
+  const [openaiTtsVoice, setOpenaiTtsVoice] = useState('coral');
+
   const messagesRef = useRef(messages);
   const scenarioRef = useRef(scenario);
+  const phaseRef = useRef(phase);
+  const turnLoadingRef = useRef(turnLoading);
+  const inputRef = useRef(input);
+  const recognitionRef = useRef(null);
+  const recognitionBaseRef = useRef('');
+  const voiceFinalBufferRef = useRef('');
+  const sendAdvisorTextRef = useRef(null);
+  const lastSpokenAssistantIndexRef = useRef(-1);
+  const autoSendVoiceRef = useRef(autoSendVoice);
+  const ttsAbortRef = useRef(null);
+  const ttsAudioUrlRef = useRef(null);
+  const ttsAudioElRef = useRef(null);
+  const stopAllPlaybackRef = useRef(() => {});
+
   messagesRef.current = messages;
   scenarioRef.current = scenario;
+  phaseRef.current = phase;
+  turnLoadingRef.current = turnLoading;
+  inputRef.current = input;
+  autoSendVoiceRef.current = autoSendVoice;
+
+  const selectedTtsVoice = useMemo(() => {
+    if (!ttsVoices.length) return null;
+    if (ttsVoiceUri) {
+      const v = ttsVoices.find((x) => x.voiceURI === ttsVoiceUri);
+      if (v) return v;
+    }
+    return pickDefaultTtsVoice(ttsVoices);
+  }, [ttsVoices, ttsVoiceUri]);
+
+  const stopAllPlayback = useCallback(() => {
+    stopBrowserSpeech();
+    try {
+      ttsAbortRef.current?.abort();
+    } catch {
+      /* ignore */
+    }
+    ttsAbortRef.current = null;
+    if (ttsAudioElRef.current) {
+      ttsAudioElRef.current.pause();
+      ttsAudioElRef.current.src = '';
+      ttsAudioElRef.current = null;
+    }
+    if (ttsAudioUrlRef.current) {
+      URL.revokeObjectURL(ttsAudioUrlRef.current);
+      ttsAudioUrlRef.current = null;
+    }
+  }, []);
+
+  stopAllPlaybackRef.current = stopAllPlayback;
+
+  const playOpenAiTts = useCallback(async (text, signal) => {
+    const t = String(text || '').trim();
+    if (!t) return;
+    const res = await fetch('/api/practice/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: t, voice: openaiTtsVoice }),
+      signal,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || 'TTS request failed');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    ttsAudioUrlRef.current = url;
+    const audio = new Audio(url);
+    ttsAudioElRef.current = audio;
+    try {
+      await new Promise((resolve, reject) => {
+        audio.onended = () => resolve();
+        audio.onerror = () => reject(new Error('Audio playback failed'));
+        audio.play().catch((err) => reject(err));
+      });
+    } finally {
+      if (ttsAudioUrlRef.current === url) {
+        URL.revokeObjectURL(url);
+        ttsAudioUrlRef.current = null;
+      }
+      if (ttsAudioElRef.current === audio) {
+        ttsAudioElRef.current = null;
+      }
+    }
+  }, [openaiTtsVoice]);
+
+  const speakCustomerLine = useCallback(
+    async (text) => {
+      const t = String(text || '').trim();
+      if (!t) return;
+      stopAllPlayback();
+      const useOpenAi =
+        openaiTtsAvailable && customerVoiceEngine === 'openai';
+      if (useOpenAi) {
+        const ac = new AbortController();
+        ttsAbortRef.current = ac;
+        try {
+          await playOpenAiTts(t, ac.signal);
+        } catch (e) {
+          if (e?.name === 'AbortError' || ac.signal.aborted) return;
+          if (ttsSupported) {
+            speakCustomerText(t, selectedTtsVoice);
+          }
+        } finally {
+          if (ttsAbortRef.current === ac) {
+            ttsAbortRef.current = null;
+          }
+        }
+      } else if (ttsSupported) {
+        speakCustomerText(t, selectedTtsVoice);
+      }
+    },
+    [
+      stopAllPlayback,
+      openaiTtsAvailable,
+      customerVoiceEngine,
+      playOpenAiTts,
+      selectedTtsVoice,
+      ttsSupported,
+    ]
+  );
+
+  useEffect(() => {
+    if (!ttsSupported) return;
+    const sync = () => {
+      const list = window.speechSynthesis.getVoices() || [];
+      setTtsVoices(list);
+    };
+    sync();
+    window.speechSynthesis.onvoiceschanged = sync;
+    return () => {
+      window.speechSynthesis.onvoiceschanged = null;
+    };
+  }, [ttsSupported]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* ignore */
+      }
+      stopAllPlaybackRef.current();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +277,10 @@ export default function PracticeCoach() {
             ...data.scenarios,
           });
         }
+        if (data.openaiTts) {
+          setOpenaiTtsAvailable(true);
+          setCustomerVoiceEngine('openai');
+        }
       })
       .catch(() => {
         if (!cancelled) setConfigError('Could not load practice scenarios.');
@@ -84,6 +289,15 @@ export default function PracticeCoach() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (openaiTtsAvailable && !ttsSupported) {
+      setCustomerVoiceEngine('openai');
+    }
+    if (!openaiTtsAvailable && ttsSupported) {
+      setCustomerVoiceEngine('browser');
+    }
+  }, [openaiTtsAvailable, ttsSupported]);
 
   const scenarioList = useMemo(
     () => scenariosByCat[category] || [],
@@ -107,6 +321,14 @@ export default function PracticeCoach() {
   const startScenario = useCallback(() => {
     setError(null);
     setDebrief(null);
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      /* ignore */
+    }
+    setListening(false);
+    stopAllPlayback();
+    lastSpokenAssistantIndexRef.current = -1;
     const sc = pickScenario();
     if (!sc) {
       setError('No scenarios yet.');
@@ -122,42 +344,154 @@ export default function PracticeCoach() {
     ]);
     setPhase('live');
     setInput('');
+    inputRef.current = '';
   }, [pickScenario]);
 
-  const sendAdvisor = useCallback(async () => {
-    const text = input.trim();
-    if (!text || !scenario || turnLoading) return;
-    setError(null);
-    const prev = messages;
-    const next = [...messages, { role: 'user', content: text }];
-    setMessages(next);
-    setInput('');
-    setTurnLoading(true);
-    try {
-      const res = await fetch('/api/practice/turn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          category,
-          difficulty,
-          scenario: { id: scenario.id },
-          messages: next,
-        }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(body.error || 'Turn failed');
+  const sendAdvisorText = useCallback(
+    async (raw) => {
+      const text = String(raw || '').trim();
+      if (!text || turnLoading) return;
+      const scen = scenarioRef.current;
+      if (!scen) return;
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* ignore */
       }
-      const reply = body.reply || '';
-      if (!reply) throw new Error('Empty reply');
-      setMessages([...next, { role: 'assistant', content: reply }]);
-    } catch (e) {
-      setError(e.message || 'Request failed');
-      setMessages(prev);
-    } finally {
-      setTurnLoading(false);
+      setListening(false);
+      stopAllPlayback();
+      setError(null);
+      const prev = messagesRef.current;
+      const next = [...prev, { role: 'user', content: text }];
+      setMessages(next);
+      setInput('');
+      inputRef.current = '';
+      setTurnLoading(true);
+      try {
+        const res = await fetch('/api/practice/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category,
+            difficulty,
+            scenario: { id: scen.id },
+            messages: next,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(body.error || 'Turn failed');
+        }
+        const reply = body.reply || '';
+        if (!reply) throw new Error('Empty reply');
+        setMessages([...next, { role: 'assistant', content: reply }]);
+      } catch (e) {
+        setError(e.message || 'Request failed');
+        setMessages(prev);
+      } finally {
+        setTurnLoading(false);
+      }
+    },
+    [category, difficulty, turnLoading]
+  );
+
+  useEffect(() => {
+    sendAdvisorTextRef.current = sendAdvisorText;
+  }, [sendAdvisorText]);
+
+  const sendAdvisor = useCallback(() => {
+    sendAdvisorText(input.trim());
+  }, [input, sendAdvisorText]);
+
+  const toggleVoiceInput = useCallback(() => {
+    const SR = getSpeechRecognitionConstructor();
+    if (!SR || phaseRef.current !== 'live') return;
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        /* ignore */
+      }
+      return;
     }
-  }, [input, scenario, messages, category, difficulty, turnLoading]);
+    stopAllPlayback();
+    recognitionBaseRef.current = inputRef.current;
+    voiceFinalBufferRef.current = '';
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const chunk = event.results[i];
+        if (chunk.isFinal) {
+          voiceFinalBufferRef.current += chunk[0].transcript;
+        } else {
+          interim += chunk[0].transcript;
+        }
+      }
+      const merged = (
+        recognitionBaseRef.current +
+        voiceFinalBufferRef.current +
+        interim
+      ).trimStart();
+      inputRef.current = merged;
+      setInput(merged);
+    };
+    rec.onerror = (ev) => {
+      const msg =
+        ev.error === 'not-allowed'
+          ? 'Microphone blocked — allow the mic for this site in your browser.'
+          : ev.error === 'no-speech'
+            ? 'No speech detected. Try again or speak closer to the mic.'
+            : `Voice input: ${ev.error}`;
+      setError(msg);
+      setListening(false);
+      recognitionRef.current = null;
+    };
+    rec.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+      const full = String(inputRef.current || '').trim();
+      if (
+        autoSendVoiceRef.current &&
+        full &&
+        !turnLoadingRef.current &&
+        scenarioRef.current &&
+        phaseRef.current === 'live'
+      ) {
+        sendAdvisorTextRef.current?.(full);
+      }
+    };
+    try {
+      rec.start();
+      recognitionRef.current = rec;
+      setListening(true);
+      setError(null);
+    } catch {
+      setError('Could not start the microphone.');
+    }
+  }, [listening]);
+
+  useEffect(() => {
+    if (!speakReplies) return;
+    if (customerVoiceEngine === 'browser' && !ttsSupported) return;
+    if (customerVoiceEngine === 'openai' && !openaiTtsAvailable) return;
+    const idx = messages.length - 1;
+    const last = messages[idx];
+    if (!last || last.role !== 'assistant') return;
+    if (idx === lastSpokenAssistantIndexRef.current) return;
+    lastSpokenAssistantIndexRef.current = idx;
+    void speakCustomerLine(last.content);
+  }, [
+    messages,
+    speakReplies,
+    ttsSupported,
+    customerVoiceEngine,
+    openaiTtsAvailable,
+    speakCustomerLine,
+  ]);
 
   const endSession = useCallback(async () => {
     if (debriefLoading) return;
@@ -205,11 +539,20 @@ export default function PracticeCoach() {
   }, [category, difficulty, debriefLoading]);
 
   const resetAll = useCallback(() => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      /* ignore */
+    }
+    setListening(false);
+    stopAllPlayback();
+    lastSpokenAssistantIndexRef.current = -1;
     setPhase('setup');
     setScenario(null);
     setMessages([]);
     setDebrief(null);
     setInput('');
+    inputRef.current = '';
     setError(null);
   }, []);
 
@@ -223,8 +566,11 @@ export default function PracticeCoach() {
         <p className="practice-coach-eyebrow">Practice Coach</p>
         <h1 className="practice-coach-title">Training weapon · reps</h1>
         <p className="practice-coach-sub">
-          AI plays the customer only. You play the advisor. End session for a
-          scored debrief — no coaching during roleplay.
+          AI plays the customer only (Claude — text). You play the advisor. End
+          session for a scored debrief. Mic input uses your browser. Customer
+          audio can use OpenAI text-to-speech (more natural, uses your existing{' '}
+          <code className="practice-coach-code">OPENAI_API_KEY</code>) or free
+          browser speech (more robotic).
         </p>
       </header>
 
@@ -291,6 +637,130 @@ export default function PracticeCoach() {
               ))}
             </select>
           </label>
+          {(speechSupported || ttsSupported || openaiTtsAvailable) && (
+            <div className="practice-coach-voice-card">
+              <h3 className="practice-coach-voice-title">Voice</h3>
+              <p className="practice-coach-voice-note">
+                Roleplay lines are generated by Claude as text only. Spoken
+                playback is separate: OpenAI TTS sounds human-like; browser TTS
+                is free but robotic. Neither is “Claude’s voice.”
+              </p>
+              {!speechSupported && (
+                <p className="practice-coach-voice-hint">
+                  Speech-to-text needs a browser with the Web Speech API (try
+                  Chrome or Edge).
+                </p>
+              )}
+              {!openaiTtsAvailable && (
+                <p className="practice-coach-voice-hint">
+                  For natural customer speech, add{' '}
+                  <code className="practice-coach-code">OPENAI_API_KEY</code> to{' '}
+                  <code className="practice-coach-code">.env</code> and restart
+                  the server — then pick OpenAI below.
+                </p>
+              )}
+              {(ttsSupported || openaiTtsAvailable) && (
+                <>
+                  <label className="practice-coach-check">
+                    <input
+                      type="checkbox"
+                      checked={speakReplies}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setSpeakReplies(on);
+                        if (!on) stopAllPlayback();
+                      }}
+                    />
+                    Hear customer (read replies aloud)
+                  </label>
+                  {openaiTtsAvailable && ttsSupported && (
+                    <div className="practice-coach-field practice-coach-field-tight">
+                      <span>Customer audio engine</span>
+                      <div className="practice-coach-engine-row">
+                        <label className="practice-coach-check practice-coach-check-inline">
+                          <input
+                            type="radio"
+                            name="practice-coach-tts"
+                            checked={customerVoiceEngine === 'openai'}
+                            onChange={() => setCustomerVoiceEngine('openai')}
+                          />
+                          OpenAI (natural, billed)
+                        </label>
+                        <label className="practice-coach-check practice-coach-check-inline">
+                          <input
+                            type="radio"
+                            name="practice-coach-tts"
+                            checked={customerVoiceEngine === 'browser'}
+                            onChange={() => setCustomerVoiceEngine('browser')}
+                          />
+                          Browser (free)
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                  {customerVoiceEngine === 'openai' && openaiTtsAvailable && (
+                    <label className="practice-coach-field practice-coach-field-tight">
+                      <span>OpenAI voice</span>
+                      <select
+                        className="practice-coach-select"
+                        value={openaiTtsVoice}
+                        onChange={(e) => setOpenaiTtsVoice(e.target.value)}
+                      >
+                        {OPENAI_TTS_VOICE_OPTIONS.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {customerVoiceEngine === 'browser' && ttsSupported && (
+                    <label className="practice-coach-field practice-coach-field-tight">
+                      <span>Browser voice</span>
+                      <select
+                        className="practice-coach-select"
+                        value={ttsVoiceUri}
+                        onChange={(e) => setTtsVoiceUri(e.target.value)}
+                      >
+                        <option value="">Default (system)</option>
+                        {[...ttsVoices]
+                          .sort((a, b) =>
+                            `${a.lang} ${a.name}`.localeCompare(
+                              `${b.lang} ${b.name}`
+                            )
+                          )
+                          .map((v) => {
+                            const val = v.voiceURI || `${v.name}|${v.lang}`;
+                            return (
+                              <option key={val} value={val}>
+                                {v.name} · {v.lang}
+                              </option>
+                            );
+                          })}
+                      </select>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className="practice-coach-ghost practice-coach-ghost-tight"
+                    onClick={stopAllPlayback}
+                  >
+                    Stop playback
+                  </button>
+                </>
+              )}
+              {speechSupported && (
+                <label className="practice-coach-check">
+                  <input
+                    type="checkbox"
+                    checked={autoSendVoice}
+                    onChange={(e) => setAutoSendVoice(e.target.checked)}
+                  />
+                  When I stop the mic, send my line automatically
+                </label>
+              )}
+            </div>
+          )}
           <button
             type="button"
             className="practice-coach-primary"
@@ -361,9 +831,23 @@ export default function PracticeCoach() {
                     key={i}
                     className={`practice-coach-msg chat-${m.role}`}
                   >
-                    <span className="practice-coach-msg-label">
-                      {m.role === 'user' ? 'You (advisor)' : 'Customer'}
-                    </span>
+                    <div className="practice-coach-msg-top">
+                      <span className="practice-coach-msg-label">
+                        {m.role === 'user' ? 'You (advisor)' : 'Customer'}
+                      </span>
+                      {m.role === 'assistant' &&
+                      (ttsSupported || openaiTtsAvailable) ? (
+                        <button
+                          type="button"
+                          className="practice-coach-replay"
+                          onClick={() => void speakCustomerLine(m.content)}
+                          aria-label="Play this line aloud"
+                          title="Play aloud"
+                        >
+                          ▶
+                        </button>
+                      ) : null}
+                    </div>
                     <p className="practice-coach-msg-text">{m.content}</p>
                   </div>
                 ))}
@@ -376,25 +860,58 @@ export default function PracticeCoach() {
                   <textarea
                     className="practice-coach-input"
                     rows={3}
-                    placeholder="Type your reply as the advisor…"
+                    placeholder={
+                      speechSupported
+                        ? 'Type or use the mic as the advisor…'
+                        : 'Type your reply as the advisor…'
+                    }
                     value={input}
-                    onChange={(e) => setInput(e.target.value)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      inputRef.current = v;
+                      setInput(v);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         sendAdvisor();
                       }
                     }}
-                    disabled={turnLoading}
+                    disabled={turnLoading || listening}
                   />
-                  <button
-                    type="button"
-                    className="practice-coach-primary"
-                    onClick={sendAdvisor}
-                    disabled={turnLoading || !input.trim()}
-                  >
-                    Send
-                  </button>
+                  <div className="practice-coach-compose-actions">
+                    {speechSupported ? (
+                      <button
+                        type="button"
+                        className={`practice-coach-mic ${listening ? 'is-listening' : ''}`}
+                        onClick={toggleVoiceInput}
+                        disabled={turnLoading}
+                        aria-pressed={listening}
+                        aria-label={
+                          listening
+                            ? 'Stop microphone'
+                            : 'Speak as advisor (microphone)'
+                        }
+                        title={
+                          listening
+                            ? 'Stop — listening…'
+                            : 'Speak — click when done (or stops auto-send)'
+                        }
+                      >
+                        {listening ? '● Stop' : 'Mic'}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="practice-coach-primary"
+                      onClick={sendAdvisor}
+                      disabled={
+                        turnLoading || listening || !input.trim()
+                      }
+                    >
+                      Send
+                    </button>
+                  </div>
                 </div>
               )}
             </>

@@ -1521,12 +1521,25 @@ body {
 
 .practice-coach-compose {
   display: flex;
-  gap: 12px;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 10px;
   padding: 14px 18px;
   border-top: 1px solid #e2e8f0;
   background: #fafbfc;
   border-radius: 0 0 12px 12px;
+}
+
+.practice-coach-compose .practice-coach-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.practice-coach-compose-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .practice-coach-input {
@@ -1547,10 +1560,158 @@ body {
   box-shadow: 0 0 0 2px rgba(25, 118, 210, 0.2);
 }
 
+.practice-coach-mic {
+  min-width: 76px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.practice-coach-mic:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.practice-coach-mic.is-listening {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #b91c1c;
+  animation: practice-coach-mic-pulse 1.2s ease-in-out infinite;
+}
+
+.practice-coach-mic:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@keyframes practice-coach-mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(248, 113, 113, 0);
+  }
+}
+
 .practice-coach-compose .practice-coach-primary {
   width: auto;
   min-width: 88px;
   margin-bottom: 0;
+}
+
+.practice-coach-voice-card {
+  margin-bottom: 14px;
+  padding: 12px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.practice-coach-code {
+  font-size: 0.9em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #0f172a;
+  font-family: ui-monospace, monospace;
+}
+
+.practice-coach-voice-title {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.practice-coach-voice-note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.practice-coach-engine-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.practice-coach-check-inline {
+  margin-bottom: 0;
+}
+
+.practice-coach-voice-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+.practice-coach-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #334155;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.practice-coach-check input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.practice-coach-field-tight {
+  margin-bottom: 10px;
+}
+
+.practice-coach-ghost-tight {
+  margin-bottom: 10px;
+}
+
+.practice-coach-msg-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.practice-coach-msg-top .practice-coach-msg-label {
+  margin-bottom: 0;
+}
+
+.practice-coach-replay {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1976d2;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.practice-coach-replay:hover {
+  background: #e3f2fd;
+  border-color: #90caf9;
 }
 
 .practice-coach-win-list {
