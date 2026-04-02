@@ -16,6 +16,7 @@ const {
   buildAnalysisPlaybookBrief,
   normalizePlaybookHints,
 } = require('./playbookContext');
+const practiceCoach = require('./practiceCoach');
 
 const uploadDir = path.join(__dirname, 'uploads');
 const audioArchiveDir = path.join(__dirname, 'data', 'audio');
@@ -78,6 +79,49 @@ async function claudeComplete(prompt, maxTokens) {
     messages: [{ role: 'user', content: prompt }],
   });
   return anthropicText(msg);
+}
+
+/** Multi-turn chat with system prompt (Practice Coach roleplay). */
+async function claudeChat(systemPrompt, messages, maxTokens) {
+  const msg = await anthropic.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: maxTokens,
+    system: systemPrompt,
+    messages,
+  });
+  return anthropicText(msg);
+}
+
+const PRACTICE_TURN_MAX = Math.min(4096, Number(process.env.PRACTICE_TURN_MAX_TOKENS) || 900);
+const PRACTICE_DEBRIEF_MAX = Math.min(8192, Number(process.env.PRACTICE_DEBRIEF_MAX_TOKENS) || 2048);
+
+const PRACTICE_CATEGORIES = new Set([
+  'phone_calls',
+  'objections',
+  'new_customer_visit',
+]);
+const PRACTICE_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
+
+function normalizePracticeDebrief(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const clamp = (n) => Math.min(100, Math.max(0, Number(n) || 0));
+  const arr = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
+  return {
+    overall_score: clamp(raw.overall_score),
+    built_trust: clamp(raw.built_trust),
+    controlled_conversation: clamp(raw.controlled_conversation),
+    avoided_jargon: clamp(raw.avoided_jargon),
+    sold_the_visit_or_next_step: clamp(raw.sold_the_visit_or_next_step),
+    handled_objection_calmly: clamp(
+      raw.handled_objection_calmly ?? raw.handled_objection_calmy
+    ),
+    asked_for_commitment: clamp(raw.asked_for_commitment),
+    strengths: arr(raw.strengths).slice(0, 5),
+    misses: arr(raw.misses).slice(0, 5),
+    one_better_line:
+      typeof raw.one_better_line === 'string' ? raw.one_better_line.trim() : '',
+    summary: typeof raw.summary === 'string' ? raw.summary.trim() : '',
+  };
 }
 
 function unlinkSafe(filePath) {
@@ -336,6 +380,7 @@ REQUIRED for customer_opportunity calls:
 3. Each script_fix MUST include:
    - friction_tag: string (from the friction list, or "missed_opportunity")
    - what_went_wrong: one sharp sentence — what happened on THIS call (quote or paraphrase the moment)
+   - what_you_said: The ADVISOR's actual words from THIS transcript that triggered this friction — quote verbatim from the transcript when possible (short snippet, one beat of dialogue). If multiple lines, pick the single most damaging moment. If those exact words are not in the transcript, use the closest paraphrase grounded in the transcript; use empty string only if impossible.
    - say_instead: EXACT words the advisor should say on the NEXT similar call — 1–3 sentences, natural spoken English, ready to memorize. Use assume-the-appointment language, binary choices ("morning or afternoon"), reassurance, or clear next step as appropriate. Prefer "investment" over casual "price" talk; never use the phrase "bad news." When the moment involves bad vehicle news, include an immediate short "great news" upside in the SAME suggested dialogue when it can be truthful. NO vague advice like "be more confident" — only DIALOGUE they can repeat.
 
 BAD example (too vague): "Work on closing."
@@ -405,6 +450,7 @@ For customer_opportunity calls, use exactly this structure (single values for en
     {
       "friction_tag": "no_clear_next_step",
       "what_went_wrong": "You wrapped without offering concrete times.",
+      "what_you_said": "Okay, thanks for calling, we'll talk soon.",
       "say_instead": "Let's get you on the schedule—are you free this morning or this afternoon?"
     }
   ],
@@ -500,6 +546,13 @@ function normalizeScriptFixes(raw) {
       what_went_wrong: String(
         x.what_went_wrong || x.what_happened || x.diagnosis || ''
       ),
+      what_you_said: String(
+        x.what_you_said ||
+          x.what_you_said_quote ||
+          x.advisor_quote ||
+          x.actual_quote ||
+          ''
+      ).trim(),
       say_instead: String(
         x.say_instead || x.say_this_instead || x.script || ''
       ),
@@ -697,6 +750,125 @@ app.get('/api/audio/:audioKey', (req, res) => {
     }
     res.setHeader('Content-Type', 'audio/wav');
     res.sendFile(filePath);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/practice/config', (_req, res) => {
+  try {
+    res.json({ scenarios: practiceCoach.loadScenarios() });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/practice/turn', async (req, res) => {
+  try {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      return res
+        .status(500)
+        .json({ error: 'Missing ANTHROPIC_API_KEY' });
+    }
+    const { category, difficulty, scenario: scenarioBody, messages } = req.body || {};
+    if (!PRACTICE_CATEGORIES.has(category)) {
+      return res.status(400).json({ error: 'Invalid category' });
+    }
+    if (!PRACTICE_DIFFICULTIES.has(difficulty)) {
+      return res.status(400).json({ error: 'Invalid difficulty' });
+    }
+    const sid = scenarioBody && scenarioBody.id;
+    const scenario = practiceCoach.getScenarioById(category, sid);
+    if (!scenario) {
+      return res.status(400).json({ error: 'Invalid scenario id for category' });
+    }
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: 'messages required' });
+    }
+    const clean = messages
+      .filter(
+        (m) =>
+          m &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string'
+      )
+      .map((m) => ({ role: m.role, content: m.content.trim() }))
+      .filter((m) => m.content.length > 0);
+    if (clean.length === 0) {
+      return res.status(400).json({ error: 'No valid messages' });
+    }
+    const trimmed = practiceCoach.trimMessages(clean, 8);
+    const system = practiceCoach.buildRoleplaySystemPrompt({
+      category,
+      difficulty,
+      scenario,
+    });
+    const reply = await claudeChat(system, trimmed, PRACTICE_TURN_MAX);
+    const text = (reply || '').trim();
+    if (!text) {
+      return res.status(500).json({ error: 'Empty model response' });
+    }
+    res.json({ reply: text });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/practice/debrief', async (req, res) => {
+  try {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      return res
+        .status(500)
+        .json({ error: 'Missing ANTHROPIC_API_KEY' });
+    }
+    const { category, difficulty, scenario: scenarioBody, messages } = req.body || {};
+    if (!PRACTICE_CATEGORIES.has(category)) {
+      return res.status(400).json({ error: 'Invalid category' });
+    }
+    if (!PRACTICE_DIFFICULTIES.has(difficulty)) {
+      return res.status(400).json({ error: 'Invalid difficulty' });
+    }
+    const scenario = practiceCoach.getScenarioById(
+      category,
+      scenarioBody && scenarioBody.id
+    );
+    if (!scenario) {
+      return res.status(400).json({ error: 'Invalid scenario' });
+    }
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({ error: 'messages required' });
+    }
+    const lines = messages
+      .filter(
+        (m) =>
+          m &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string'
+      )
+      .map((m) => {
+        const who = m.role === 'user' ? 'Advisor' : 'Customer';
+        return `${who}: ${m.content.trim()}`;
+      });
+    const transcript = lines.join('\n');
+    const prompt = practiceCoach.buildDebriefPrompt({
+      category,
+      difficulty,
+      scenario,
+      transcript,
+    });
+    const rawText =
+      (await claudeComplete(prompt, PRACTICE_DEBRIEF_MAX)) || '{}';
+    let data;
+    try {
+      data = parseAnalysisJson(rawText);
+    } catch {
+      return res.status(400).json({ error: 'Failed to parse debrief response' });
+    }
+    const debrief = normalizePracticeDebrief(data);
+    if (!debrief) {
+      return res.status(500).json({ error: 'Invalid debrief shape' });
+    }
+    res.json({ debrief });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

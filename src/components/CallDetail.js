@@ -9,6 +9,7 @@ function humanizeTag(tag) {
 
 export default function CallDetail({ call, onDeleteCall }) {
   const excluded = call.should_score === false || call.review_priority === 'exclude';
+  const [showMoreInfo, setShowMoreInfo] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const audioSrc = call.audioKey
     ? `/api/audio/${encodeURIComponent(call.audioKey)}`
@@ -103,7 +104,17 @@ export default function CallDetail({ call, onDeleteCall }) {
                       <strong>What went wrong:</strong> {fix.what_went_wrong}
                     </p>
                   ) : null}
-                  <p className="script-fix-label">You should have said:</p>
+                  {fix.what_you_said ? (
+                    <>
+                      <p className="script-fix-label script-fix-label-muted">
+                        What you said
+                      </p>
+                      <blockquote className="script-fix-what-you-said">
+                        {fix.what_you_said}
+                      </blockquote>
+                    </>
+                  ) : null}
+                  <p className="script-fix-label">You should have said</p>
                   <blockquote className="script-fix-quote">
                     {fix.say_instead}
                   </blockquote>
@@ -112,68 +123,90 @@ export default function CallDetail({ call, onDeleteCall }) {
             </div>
           )}
 
-          {call.scoring_notes && (
-            <p>
-              <strong>Scoring notes:</strong> {call.scoring_notes}
-            </p>
-          )}
-          <p className="detail-scores-line">
-            <strong>Performance:</strong> {call.performance_score ?? '—'}/95 ·{' '}
-            <strong>Opportunity value:</strong> {call.opportunity_value ?? '—'}
-            /100 · <strong>Review priority:</strong>{' '}
-            {call.review_priority || '—'} ·{' '}
-            <strong>Outcome:</strong> {call.call_outcome || '—'} ·{' '}
-            <strong>Lost revenue risk:</strong> {call.lost_revenue_risk || '—'}
-          </p>
-          <p className="detail-flags">
-            <strong>Appointment attempted:</strong>{' '}
-            {call.appointment_attempted ? 'Yes' : 'No'} ·{' '}
-            <strong>Committed:</strong> {call.appointment_committed ? 'Yes' : 'No'}{' '}
-            · <strong>Callback path:</strong>{' '}
-            {call.callback_path_exists ? 'Yes' : 'No'}
-          </p>
-          <div className="scores">
-            <div>
-              Lead capture:{' '}
-              {call.performance_breakdown?.lead_capture ?? '—'}/25
-            </div>
-            <div>
-              Visit conversion:{' '}
-              {call.performance_breakdown?.visit_conversion ?? '—'}/30
-            </div>
-            <div>
-              Trust building:{' '}
-              {call.performance_breakdown?.trust_building ?? '—'}/20
-            </div>
-            <div>
-              Friction mgmt:{' '}
-              {call.performance_breakdown?.friction_management ?? '—'}/20
-            </div>
+          <div className="transcript-header more-info-header">
+            <p className="transcript-label">More info</p>
+            <button
+              type="button"
+              className="transcript-toggle-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMoreInfo((v) => !v);
+              }}
+              aria-expanded={showMoreInfo}
+            >
+              {showMoreInfo ? 'Hide' : 'Expand'}
+            </button>
           </div>
-          {call.friction_tags?.length > 0 && (
-            <div className="coaching friction-tags">
-              <strong>Friction Tags</strong>
-              <ul className="tag-cloud">
-                {call.friction_tags.map((tag, i) => (
-                  <li key={i} className="tag-cloud-item">
-                    <span className="tag-chip tag-chip-friction">{humanizeTag(tag)}</span>
-                  </li>
-                ))}
-              </ul>
+          {showMoreInfo ? (
+            <div className="more-info-body">
+              {call.scoring_notes && (
+                <p className="more-info-scoring-notes">
+                  <strong>Scoring notes:</strong> {call.scoring_notes}
+                </p>
+              )}
+              <p className="detail-scores-line">
+                <strong>Performance:</strong> {call.performance_score ?? '—'}/95 ·{' '}
+                <strong>Opportunity value:</strong> {call.opportunity_value ?? '—'}
+                /100 · <strong>Review priority:</strong>{' '}
+                {call.review_priority || '—'} ·{' '}
+                <strong>Outcome:</strong> {call.call_outcome || '—'} ·{' '}
+                <strong>Lost revenue risk:</strong> {call.lost_revenue_risk || '—'}
+              </p>
+              <p className="detail-flags">
+                <strong>Appointment attempted:</strong>{' '}
+                {call.appointment_attempted ? 'Yes' : 'No'} ·{' '}
+                <strong>Committed:</strong> {call.appointment_committed ? 'Yes' : 'No'}{' '}
+                · <strong>Callback path:</strong>{' '}
+                {call.callback_path_exists ? 'Yes' : 'No'}
+              </p>
+              <div className="scores">
+                <div>
+                  Lead capture:{' '}
+                  {call.performance_breakdown?.lead_capture ?? '—'}/25
+                </div>
+                <div>
+                  Visit conversion:{' '}
+                  {call.performance_breakdown?.visit_conversion ?? '—'}/30
+                </div>
+                <div>
+                  Trust building:{' '}
+                  {call.performance_breakdown?.trust_building ?? '—'}/20
+                </div>
+                <div>
+                  Friction mgmt:{' '}
+                  {call.performance_breakdown?.friction_management ?? '—'}/20
+                </div>
+              </div>
+              {call.friction_tags?.length > 0 && (
+                <div className="coaching friction-tags">
+                  <strong>Friction Tags</strong>
+                  <ul className="tag-cloud">
+                    {call.friction_tags.map((tag, i) => (
+                      <li key={i} className="tag-cloud-item">
+                        <span className="tag-chip tag-chip-friction">
+                          {humanizeTag(tag)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {call.trust_signals?.length > 0 && (
+                <div className="coaching trust-signals">
+                  <strong>Trust Signals</strong>
+                  <ul className="tag-cloud">
+                    {call.trust_signals.map((sig, i) => (
+                      <li key={i} className="tag-cloud-item">
+                        <span className="tag-chip tag-chip-trust">
+                          {humanizeTag(sig)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
-          )}
-          {call.trust_signals?.length > 0 && (
-            <div className="coaching trust-signals">
-              <strong>Trust Signals</strong>
-              <ul className="tag-cloud">
-                {call.trust_signals.map((sig, i) => (
-                  <li key={i} className="tag-cloud-item">
-                    <span className="tag-chip tag-chip-trust">{humanizeTag(sig)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          ) : null}
         </>
       )}
 

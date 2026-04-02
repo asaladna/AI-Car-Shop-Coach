@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Uploader from './components/Uploader';
 import CallList from './components/CallList';
 import CoachingCorner from './components/CoachingCorner';
+import PracticeCoach from './components/PracticeCoach';
 import Sidebar from './components/Sidebar';
 import {
   LOCATION_FILTER_ALL,
@@ -300,7 +301,7 @@ function App() {
 
       <div className="app-main">
         {error && <div className="app-error">{error}</div>}
-        {!historyLoaded && (
+        {!historyLoaded && activeView !== 'practice' && (
           <div className="app-loading">Loading call library…</div>
         )}
 
@@ -422,6 +423,8 @@ function App() {
         {activeView === 'coaching' && (
           <CoachingCorner locationFilter={locationFilter} />
         )}
+
+        {activeView === 'practice' && <PracticeCoach />}
 
         {activeView === 'library' && (
           <>

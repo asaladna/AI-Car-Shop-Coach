@@ -85,6 +85,16 @@ export default function Sidebar({
           </span>
           Coaching Corner
         </button>
+        <button
+          type="button"
+          className={`sidebar-link ${activeView === 'practice' ? 'active' : ''}`}
+          onClick={() => onNavigate('practice')}
+        >
+          <span className="sidebar-link-icon" aria-hidden>
+            ◎
+          </span>
+          Practice Coach
+        </button>
       </nav>
     </aside>
   );
