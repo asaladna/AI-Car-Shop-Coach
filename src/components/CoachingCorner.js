@@ -19,6 +19,7 @@ import {
   ISO_CHEAT_SUBTITLE,
   ISO_CHEAT_TITLE,
 } from '../isoCheatSheet';
+import SalesTrainingGuidePanel from './SalesTrainingGuidePanel';
 
 function IsoCheatSheetCard() {
   return (
@@ -258,6 +259,7 @@ export default function CoachingCorner({ locationFilter }) {
 
       <SalesNinjaSkim />
       <IsoCheatSheetCard />
+      <SalesTrainingGuidePanel />
 
       {fetchError && (
         <div className="coaching-corner-error" role="alert">
