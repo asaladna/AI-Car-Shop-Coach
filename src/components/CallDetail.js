@@ -66,10 +66,10 @@ export default function CallDetail({ call, onDeleteCall }) {
 
           {call.playbook_hints?.length > 0 && (
             <div className="playbook-hints">
-              <h3 className="playbook-hints-title">AutoShopAIX playbook habits</h3>
+              <h3 className="playbook-hints-title">Study resources</h3>
               <p className="playbook-hints-intro">
-                Concrete habits for the next call — aligned with your shop coaching
-                playbook (not legal warranty copy).
+                Concrete habits for the next call — aligned with Study Resources (not
+                legal warranty copy).
               </p>
               <ul className="playbook-hints-list">
                 {call.playbook_hints.map((line, i) => (

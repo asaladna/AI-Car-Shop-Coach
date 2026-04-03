@@ -183,8 +183,8 @@ function computeCoachingCorner(calls, opts = {}) {
     drillLine,
     theme: themeForTag(topTag),
     headline: topTag
-      ? `Your team is hitting “${topTag.replace(/_/g, ' ')}” — drill this`
-      : 'Default huddle script — upload more calls to unlock trends',
+      ? `Biggest thing to improve: “${topTag.replace(/_/g, ' ')}”`
+      : 'Upload scored calls — we’ll pinpoint your single biggest improvement',
     topFrictionTag: topTag,
     topFrictionCount: topTag ? tagCounts[topTag] : 0,
     secondFrictionTag: secondTag,

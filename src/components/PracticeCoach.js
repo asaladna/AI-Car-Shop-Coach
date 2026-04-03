@@ -565,13 +565,7 @@ export default function PracticeCoach() {
       <header className="practice-coach-header">
         <p className="practice-coach-eyebrow">Practice Coach</p>
         <h1 className="practice-coach-title">Training weapon · reps</h1>
-        <p className="practice-coach-sub">
-          AI plays the customer only (Claude — text). You play the advisor. End
-          session for a scored debrief. Mic input uses your browser. Customer
-          audio can use OpenAI text-to-speech (more natural, uses your existing{' '}
-          <code className="practice-coach-code">OPENAI_API_KEY</code>) or free
-          browser speech (more robotic).
-        </p>
+        
       </header>
 
       {configError && (
