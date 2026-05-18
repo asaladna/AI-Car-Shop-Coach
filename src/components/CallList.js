@@ -30,6 +30,7 @@ function isExcludedCall(call) {
 }
 
 function listBucket(call) {
+  if (isExcludedCall(call)) return 'normal';
   const p = (call.review_priority || 'normal').toLowerCase().trim();
   if (p === 'low') {
     const perf = Number(call.performance_score) || 0;

@@ -27,3 +27,17 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Defensive: never commit audio or transcript artifacts anywhere in the tree
+*.wav
+*.mp3
+*.m4a
+*.webm
+*.ogg
+*.flac
+/data/
+/uploads/
+/storage/*.json
+calls.json
+transcripts/
+
